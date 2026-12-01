@@ -4,6 +4,7 @@ import "./App.scss";
 
 import AppHeader from "./components/AppHeader";
 import LogsPanel from "./components/LogsPanel";
+import SettingsTabs from "./components/SettingsTabs";
 import {
   GeneralSettingsPanel,
   HttpProxyPanel,
@@ -347,47 +348,75 @@ function App() {
 
         <div className="app-grid">
           <div className="settings-column">
-            <QuickSettingsPanel
-              autoStart={form.autoStart}
-              autoUpdateGFWList={form.autoUpdateGfwList}
-              detectedSystemProxy={detectedSystemProxy}
-              isRefreshingSystemProxy={isRefreshingSystemProxy}
-              onAutoStartChange={(value) => setField("autoStart", value)}
-              onAutoUpdateGFWListChange={(value) =>
-                setField("autoUpdateGfwList", value)
-              }
-              onRefreshSystemProxy={() => {
-                void refreshSystemProxyState();
-              }}
-              onVerboseLogChange={(value) => setField("verboseLog", value)}
-              setUseDetectedSystemProxy={setUseDetectedSystemProxy}
-              useDetectedSystemProxy={useDetectedSystemProxy}
-              verboseLog={form.verboseLog}
-            />
-            <GeneralSettingsPanel
-              form={form}
-              gfwProxyActive={gfwProxyActive}
-              interfaceOptions={interfaceOptions}
-              isLoading={isLoading}
-              onInterfacesLoaded={setInterfaces}
-              setField={setField}
-              setToast={setToast}
-            />
-            <HttpProxyPanel
-              form={form}
-              httpProxyText={httpProxyText}
-              interfaceOptions={interfaceOptions}
-              isLoading={isLoading}
-              setField={setField}
-            />
-            <RulesSettingsPanel
-              form={form}
-              isLoading={isLoading}
-              isUpdatingGFWList={isUpdatingGFWList}
-              onUpdateGFWList={() => {
-                void handleGFWListUpdate();
-              }}
-              setField={setField}
+            <SettingsTabs
+              sections={[
+                {
+                  id: "general",
+                  label: "General",
+                  content: (
+                    <QuickSettingsPanel
+                      autoStart={form.autoStart}
+                      autoUpdateGFWList={form.autoUpdateGfwList}
+                      detectedSystemProxy={detectedSystemProxy}
+                      isRefreshingSystemProxy={isRefreshingSystemProxy}
+                      onAutoStartChange={(value) => setField("autoStart", value)}
+                      onAutoUpdateGFWListChange={(value) =>
+                        setField("autoUpdateGfwList", value)
+                      }
+                      onRefreshSystemProxy={() => {
+                        void refreshSystemProxyState();
+                      }}
+                      onVerboseLogChange={(value) => setField("verboseLog", value)}
+                      setUseDetectedSystemProxy={setUseDetectedSystemProxy}
+                      useDetectedSystemProxy={useDetectedSystemProxy}
+                      verboseLog={form.verboseLog}
+                    />
+                  ),
+                },
+                {
+                  id: "network",
+                  label: "Network & DNS",
+                  content: (
+                    <GeneralSettingsPanel
+                      form={form}
+                      gfwProxyActive={gfwProxyActive}
+                      interfaceOptions={interfaceOptions}
+                      isLoading={isLoading}
+                      onInterfacesLoaded={setInterfaces}
+                      setField={setField}
+                      setToast={setToast}
+                    />
+                  ),
+                },
+                {
+                  id: "http",
+                  label: "Fixed HTTP Proxy",
+                  content: (
+                    <HttpProxyPanel
+                      form={form}
+                      httpProxyText={httpProxyText}
+                      interfaceOptions={interfaceOptions}
+                      isLoading={isLoading}
+                      setField={setField}
+                    />
+                  ),
+                },
+                {
+                  id: "rules",
+                  label: "Routing Rules",
+                  content: (
+                    <RulesSettingsPanel
+                      form={form}
+                      isLoading={isLoading}
+                      isUpdatingGFWList={isUpdatingGFWList}
+                      onUpdateGFWList={() => {
+                        void handleGFWListUpdate();
+                      }}
+                      setField={setField}
+                    />
+                  ),
+                },
+              ]}
             />
           </div>
 

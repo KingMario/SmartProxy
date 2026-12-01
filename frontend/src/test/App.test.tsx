@@ -59,7 +59,7 @@ const user = userEvent.setup({ delay: null });
 async function renderApp() {
   render(<App />);
   // Wait for initial data load to settle
-  await screen.findByRole("spinbutton", { name: /socks5 port/i });
+  await waitFor(() => expect(screen.getByLabelText("SOCKS5 Port")).toBeEnabled());
 }
 
 describe("App", () => {
@@ -80,6 +80,7 @@ describe("App", () => {
 
   it("loads and displays port from config", async () => {
     await renderApp();
+    await user.click(screen.getByRole("tab", { name: "Network & DNS" }));
     expect(
       screen.getByRole("spinbutton", { name: /socks5 port/i }),
     ).toHaveValue(1080);
@@ -87,7 +88,8 @@ describe("App", () => {
 
   it("shows 'Starting...' for HTTP proxy when no port is reported", async () => {
     await renderApp();
-    expect(screen.getByText("Starting...")).toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: "Fixed HTTP Proxy" }));
+    expect(screen.getByText("Starting...")).toBeVisible();
   });
 
   it("shows error toast when initial data load fails", async () => {
@@ -107,6 +109,7 @@ describe("App", () => {
 
   it("shows 'Unsaved changes' after modifying a form field", async () => {
     await renderApp();
+    await user.click(screen.getByRole("tab", { name: "Network & DNS" }));
     const portInput = screen.getByRole("spinbutton", { name: /socks5 port/i });
     await user.clear(portInput);
     await user.type(portInput, "9090");
@@ -115,6 +118,7 @@ describe("App", () => {
 
   it("clears 'Unsaved changes' after saving", async () => {
     await renderApp();
+    await user.click(screen.getByRole("tab", { name: "Network & DNS" }));
     const portInput = screen.getByRole("spinbutton", { name: /socks5 port/i });
     await user.clear(portInput);
     await user.type(portInput, "9090");
@@ -314,7 +318,81 @@ describe("App", () => {
       return Promise.reject(new Error(`Unexpected: ${url}`));
     });
     await renderApp();
-    expect(screen.getByText("0.0.0.0:17890")).toBeInTheDocument();
-    expect(screen.getByText("0.0.0.0:17891")).toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: "Network & DNS" }));
+    expect(screen.getByText("0.0.0.0:17890")).toBeVisible();
+    await user.click(screen.getByRole("tab", { name: "Fixed HTTP Proxy" }));
+    expect(screen.getByText("0.0.0.0:17891")).toBeVisible();
+  });
+
+  it("defaults to General and keeps logs visible while switching sections", async () => {
+    await renderApp();
+    expect(screen.getByRole("tab", { name: "General", selected: true })).toBeVisible();
+    for (const tab of screen.getAllByRole("tab")) {
+      await user.click(tab);
+      expect(screen.getAllByRole("tabpanel")).toHaveLength(1);
+      expect(screen.getByRole("tabpanel", { name: tab.textContent! })).toBeVisible();
+      expect(screen.getByRole("log")).toBeVisible();
+      expect(screen.getByLabelText("Save")).toBeVisible();
+    }
+  });
+
+  it("preserves edits across tabs and saves every section together", async () => {
+    await renderApp();
+    await user.click(screen.getByLabelText(/auto-start proxy/i));
+    await user.click(screen.getByRole("tab", { name: "Network & DNS" }));
+    await user.clear(screen.getByLabelText("SOCKS5 Port"));
+    await user.type(screen.getByLabelText("SOCKS5 Port"), "9090");
+    await user.click(screen.getByRole("tab", { name: "Routing Rules" }));
+    await user.type(screen.getByLabelText("Company Domains"), "example.test{Enter}");
+    await user.click(screen.getByRole("tab", { name: "Network & DNS" }));
+    expect(screen.getByLabelText("SOCKS5 Port")).toHaveValue(9090);
+    await user.click(screen.getByRole("tab", { name: "General" }));
+    expect(screen.getByLabelText(/auto-start proxy/i)).toBeChecked();
+    expect(mockPost).not.toHaveBeenCalled();
+    await user.click(screen.getByLabelText("Save"));
+    expect(mockPost).toHaveBeenCalledWith("/api/config", expect.objectContaining({
+      port: 9090, autoStart: true, companyDomains: ["example.test"],
+    }));
+  });
+
+  it("selects the matching tab when find-in-page reveals a hidden section", async () => {
+    await renderApp();
+    const rulesTab = screen.getByRole("tab", { name: "Routing Rules" });
+    const panel = document.querySelector(`[aria-labelledby="${rulesTab.id}"]`)!;
+    fireEvent(panel, new Event("beforematch"));
+    expect(rulesTab).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tabpanel", { name: "Routing Rules" })).toBeVisible();
+    expect(screen.getAllByRole("tabpanel")).toHaveLength(1);
+  });
+
+  it("supports arrow, Home, End and Tab navigation with the focusgroup fallback", async () => {
+    // jsdom has no layout: expose visibility to the real focusgroup polyfill.
+    const original = Object.getOwnPropertyDescriptor(Element.prototype, "checkVisibility");
+    Object.defineProperty(Element.prototype, "checkVisibility", {
+      configurable: true,
+      value(this: Element) { return !this.closest("[hidden]"); },
+    });
+    try {
+      await renderApp();
+      const general = screen.getByRole("tab", { name: "General" });
+      const network = screen.getByRole("tab", { name: "Network & DNS" });
+      const rules = screen.getByRole("tab", { name: "Routing Rules" });
+      await waitFor(() => expect(network).toHaveAttribute("tabindex", "-1"));
+      await user.click(general);
+      await user.keyboard("{ArrowRight}");
+      expect(network).toHaveFocus();
+      expect(network).toHaveAttribute("aria-selected", "true");
+      await user.keyboard("{Home}{ArrowLeft}");
+      expect(rules).toHaveFocus();
+      await user.keyboard("{Home}");
+      expect(general).toHaveFocus();
+      await user.keyboard("{End}");
+      expect(rules).toHaveFocus();
+      await user.tab();
+      expect(screen.getByLabelText("Company Domains")).toHaveFocus();
+    } finally {
+      if (original) Object.defineProperty(Element.prototype, "checkVisibility", original);
+      else Reflect.deleteProperty(Element.prototype, "checkVisibility");
+    }
   });
 });

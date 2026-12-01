@@ -48,7 +48,7 @@
 
 .app-grid {
   display: grid;
-  grid-template-columns: minmax(320px, 41.666667%) minmax(420px, 1fr);
+  grid-template-columns: minmax(0, 3fr) minmax(320px, 2fr);
   gap: 1.5rem;
   align-items: start;
 }
@@ -57,6 +57,52 @@
   display: flex;
   flex-direction: column;
   gap: 0;
+  min-width: 0;
+}
+
+.settings-tabs__list {
+  display: flex;
+  overflow-x: auto;
+  gap: 0.25rem;
+  margin-bottom: 1rem;
+  padding: 0.25rem;
+  border-bottom: 1px solid #ced4da;
+  scrollbar-width: thin;
+}
+
+.settings-tabs__tab {
+  position: relative;
+  flex: none;
+  min-height: 44px;
+  padding: 0.625rem 0.875rem;
+  border: 0;
+  border-radius: 0.375rem 0.375rem 0 0;
+  background: transparent;
+  color: #495057;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+
+  &:hover {
+    background: #e9ecef;
+  }
+
+  &[aria-selected="true"] {
+    background: #e7f1ff;
+    color: #0a58ca;
+
+    &::after {
+      content: "";
+      position: absolute;
+      inset: auto 0 0;
+      border-bottom: 3px solid currentColor;
+    }
+  }
+
+  &:focus-visible {
+    outline: 2px solid #0d6efd;
+    outline-offset: -2px;
+  }
 }
 
 .panel {
@@ -421,7 +467,9 @@ textarea {
 }
 
 .logs-panel {
-  min-height: 100%;
+  position: sticky;
+  top: 20px;
+  margin-bottom: 0;
 }
 
 .log-console {
@@ -430,7 +478,8 @@ textarea {
   font-family: monospace;
   font-size: 12px;
   line-height: 1.5;
-  height: 500px;
+  height: min(600px, calc(100dvh - 190px));
+  min-height: 160px;
   overflow-y: scroll;
   padding: 10px;
 }
@@ -538,6 +587,27 @@ textarea {
     background: #1f2937;
     border-color: rgba(148, 163, 184, 0.28);
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+  }
+
+  .settings-tabs__list {
+    border-bottom-color: #4b5563;
+  }
+
+  .settings-tabs__tab {
+    color: #cbd5e1;
+
+    &:hover {
+      background: #374151;
+    }
+
+    &[aria-selected="true"] {
+      background: rgba(37, 99, 235, 0.18);
+      color: #93c5fd;
+    }
+
+    &:focus-visible {
+      outline-color: #60a5fa;
+    }
   }
 
   .panel__header {
@@ -710,8 +780,70 @@ textarea {
 }
 
 @media (width <= 1080px) {
+  .app-shell {
+    box-sizing: border-box;
+    height: 100dvh;
+    min-height: 480px;
+  }
+
+  .app-inner {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+  }
+
+  .app-header {
+    flex: none;
+    margin: 0 0 1rem;
+  }
+
   .app-grid {
+    flex: 1;
+    min-height: 0;
     grid-template-columns: 1fr;
+    grid-template-rows: minmax(0, 1fr) minmax(140px, 30%);
+    gap: 1rem;
+    align-items: stretch;
+  }
+
+  .settings-column,
+  .settings-tabs__panels {
+    min-height: 0;
+  }
+
+  .settings-tabs {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+  }
+
+  .settings-tabs__list {
+    flex: none;
+  }
+
+  .settings-tabs__panels {
+    flex: 1;
+    overflow-y: auto;
+  }
+
+  .logs-panel {
+    position: static;
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    height: 100%;
+    min-height: 0;
+
+    .panel__body,
+    .log-console {
+      flex: 1;
+      min-height: 0;
+    }
+  }
+
+  .log-console {
+    height: auto;
   }
 }
 

@@ -43,7 +43,7 @@ export function QuickSettingsPanel({
 }: QuickSettingsPanelProps) {
   return (
     <section className="panel">
-      <header className="panel__header">Quick Settings</header>
+      <header className="panel__header">General Settings</header>
       <div className="panel__body">
         <label className="switch" htmlFor="auto-start-toggle">
           <input
@@ -109,7 +109,7 @@ export function QuickSettingsPanel({
           </label>
           <p className="field-description" id="global-proxy-source-description">
             Source: Smart Proxy reads the OS-level HTTP proxy setting, not the
-            HTTP Proxy panel below.
+            Fixed HTTP Proxy tab.
           </p>
         </div>
       </div>
@@ -212,7 +212,7 @@ export function GeneralSettingsPanel({
 }: GeneralSettingsPanelProps) {
   return (
     <section className="panel">
-      <header className="panel__header">General Settings</header>
+      <header className="panel__header">Network &amp; DNS</header>
       <div className="panel__body">
         <div className="status-card">
           Routing HTTP proxy: <strong>0.0.0.0:17890</strong>
@@ -371,7 +371,7 @@ export function RulesSettingsPanel({
 }: RulesSettingsPanelProps) {
   return (
     <section className="panel">
-      <header className="panel__header">Rules &amp; Settings</header>
+      <header className="panel__header">Routing Rules</header>
       <div className="panel__body">
         <div className="field">
           <label htmlFor="company-domains">Company Domains</label>
