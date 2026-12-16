@@ -36,7 +36,9 @@ func (p *ProxyServer) dialViaProxy(proxyAddr, targetAddr string) (net.Conn, erro
 
 func usesSystemRoute(host string) bool {
 	ip := net.ParseIP(host).To4()
-	return ip != nil && (ip[0] == 10 || (ip[0] == 192 && ip[1] == 168))
+	return ip != nil && (ip[0] == 10 ||
+		(ip[0] == 172 && ip[1] >= 16 && ip[1] <= 31) ||
+		(ip[0] == 192 && ip[1] == 168))
 }
 
 func dialResolvedIP(ctx context.Context, ip, port string, info interfaceInfo) (net.Conn, error) {

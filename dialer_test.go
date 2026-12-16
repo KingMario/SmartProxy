@@ -70,3 +70,26 @@ func TestDialRemoteHandlesInterfaceAvailabilityWithoutRestart(t *testing.T) {
 		})
 	}
 }
+
+func TestUsesSystemRoute(t *testing.T) {
+	for _, tc := range []struct {
+		host string
+		want bool
+	}{
+		{"10.0.0.0", true},
+		{"172.15.255.255", false},
+		{"172.16.0.0", true},
+		{"172.31.255.255", true},
+		{"172.32.0.0", false},
+		{"192.168.255.255", true},
+		{"192.169.0.0", false},
+		{"::ffff:172.16.9.1", true},
+		{"internal.example", false},
+	} {
+		t.Run(tc.host, func(t *testing.T) {
+			if got := usesSystemRoute(tc.host); got != tc.want {
+				t.Errorf("usesSystemRoute(%q) = %v, want %v", tc.host, got, tc.want)
+			}
+		})
+	}
+}
