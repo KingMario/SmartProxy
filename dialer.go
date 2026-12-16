@@ -34,7 +34,23 @@ func (p *ProxyServer) dialViaProxy(proxyAddr, targetAddr string) (net.Conn, erro
 	return conn, nil
 }
 
+func usesSystemRoute(host string) bool {
+	ip := net.ParseIP(host).To4()
+	return ip != nil && (ip[0] == 10 || (ip[0] == 192 && ip[1] == 168))
+}
+
+func dialResolvedIP(ctx context.Context, ip, port string, info interfaceInfo) (net.Conn, error) {
+	target := net.JoinHostPort(ip, port)
+	if usesSystemRoute(ip) {
+		return (&net.Dialer{}).DialContext(ctx, "tcp4", target)
+	}
+	return dialWithInterfaceContext(ctx, target, info)
+}
+
 func (p *ProxyServer) dialRemote(host, targetAddr string) (net.Conn, error) {
+	if usesSystemRoute(host) {
+		return net.DialTimeout("tcp4", targetAddr, 15*time.Second)
+	}
 	route := p.selectRoute(host)
 	p.mu.RLock()
 	verbose := p.Config.VerboseLog
@@ -112,7 +128,7 @@ func (p *ProxyServer) dialResolved(ctx context.Context, targetAddr string, route
 			}
 			attempt, cancel = context.WithTimeout(ctx, timeout)
 		}
-		conn, err := dialWithInterfaceContext(attempt, net.JoinHostPort(ip, port), info)
+		conn, err := dialResolvedIP(attempt, ip, port, info)
 		cancel()
 		if err == nil {
 			return conn, nil

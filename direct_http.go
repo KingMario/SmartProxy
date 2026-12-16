@@ -10,8 +10,11 @@ import (
 )
 
 // Fixed-interface traffic never uses domain routing, DoH, an upstream proxy,
-// or the VPN redirect compatibility path. DNS and TCP use the same adapter.
+// or the VPN redirect compatibility path. Internal IPs use the system route.
 func (p *ProxyServer) dialDirectHTTP(host, target string) (net.Conn, error) {
+	if usesSystemRoute(host) {
+		return net.DialTimeout("tcp4", target, 15*time.Second)
+	}
 	p.mu.RLock()
 	iface, verbose := p.Config.HTTPProxyIface, p.Config.VerboseLog
 	servers := append([]string(nil), p.Config.HTTPProxyDNS...)
@@ -56,11 +59,15 @@ func (p *ProxyServer) dialDirectHTTP(host, target string) (net.Conn, error) {
 	for i, ip := range ips {
 		deadline, _ := ctx.Deadline()
 		attempt, stop := context.WithTimeout(ctx, time.Until(deadline)/time.Duration(len(ips)-i))
-		conn, err := newInterfaceDialer(info, 15*time.Second).DialContext(attempt, "tcp4", net.JoinHostPort(ip, port))
+		dialer := newInterfaceDialer(info, 15*time.Second)
+		if usesSystemRoute(ip) {
+			dialer = &net.Dialer{}
+		}
+		conn, err := dialer.DialContext(attempt, "tcp4", net.JoinHostPort(ip, port))
 		stop()
 		if err == nil {
 			if verbose {
-				p.addLog(fmt.Sprintf("[HTTP 17891] %s connected via %s (local %s)", target, iface, conn.LocalAddr()))
+				p.addLog(fmt.Sprintf("[HTTP 17891] %s connected to %s (local %s)", target, ip, conn.LocalAddr()))
 			}
 			return conn, nil
 		}
