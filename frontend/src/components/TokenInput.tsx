@@ -74,6 +74,11 @@ function TokenInput({
           setDraft(event.target.value);
         }}
         onKeyDown={(event) => {
+          const { isComposing, keyCode } = event.nativeEvent;
+          if (isComposing || (event.key === "Enter" && keyCode === 229)) {
+            return;
+          }
+
           if (
             (event.key === "Enter" ||
               event.key === "," ||

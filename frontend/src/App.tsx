@@ -49,7 +49,6 @@ function App() {
   const [useDetectedSystemProxy, setUseDetectedSystemProxy] = useState(false);
   const [systemProxyHint, setSystemProxyHint] = useState("");
   const [toast, setToast] = useState<ToastState>(null);
-  const logRef = useRef<HTMLDivElement | null>(null);
   const keydownHandlerRef = useRef<((e: KeyboardEvent) => void) | null>(null);
 
   const detectedSystemProxy = systemProxyHint.trim();
@@ -89,14 +88,6 @@ function App() {
       }
     };
   }, [toast]);
-
-  useEffect(() => {
-    if (!visibleLogs.length || !logRef.current) {
-      return;
-    }
-
-    logRef.current.scrollTop = logRef.current.scrollHeight;
-  }, [visibleLogs]);
 
   useEffect(() => {
     const loadData = async () => {
@@ -422,7 +413,6 @@ function App() {
 
           <LogsPanel
             isClearingLogs={isClearingLogs}
-            logRef={logRef}
             onClearLogs={() => {
               void handleClearLogs();
             }}

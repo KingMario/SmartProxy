@@ -13,37 +13,17 @@ const baseProps = {
 };
 
 describe("RulesSettingsPanel", () => {
-  it("renders company domains tokens", () => {
-    render(
-      <RulesSettingsPanel
-        {...baseProps}
-        form={{ ...defaultFormState, companyDomains: ["corp.com"] }}
-      />,
-    );
-    expect(screen.getByText("corp.com")).toBeInTheDocument();
-  });
-
-  it("calls setField('companyDomains', ...) when company domain is added", async () => {
-    const setField = vi.fn();
-    render(<RulesSettingsPanel {...baseProps} setField={setField} />);
-    const inputs = screen.getAllByRole("textbox");
-    await userEvent.type(inputs[0], "corp.com{Enter}");
-    expect(setField).toHaveBeenCalledWith("companyDomains", ["corp.com"]);
-  });
-
   it("calls setField('bypassDomains', ...) when bypass domain is added", async () => {
     const setField = vi.fn();
     render(<RulesSettingsPanel {...baseProps} setField={setField} />);
-    const inputs = screen.getAllByRole("textbox");
-    await userEvent.type(inputs[1], "direct.com{Enter}");
+    await userEvent.type(screen.getByLabelText("Bypass Domains (Direct)"), "direct.com{Enter}");
     expect(setField).toHaveBeenCalledWith("bypassDomains", ["direct.com"]);
   });
 
   it("calls setField('extraGfwDomains', ...) when extra GFW domain is added", async () => {
     const setField = vi.fn();
     render(<RulesSettingsPanel {...baseProps} setField={setField} />);
-    const inputs = screen.getAllByRole("textbox");
-    await userEvent.type(inputs[2], "google.com{Enter}");
+    await userEvent.type(screen.getByLabelText("Extra GFW Domains"), "google.com{Enter}");
     expect(setField).toHaveBeenCalledWith("extraGfwDomains", ["google.com"]);
   });
 

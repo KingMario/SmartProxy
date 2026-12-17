@@ -8,7 +8,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import App from "../App";
-import type { ConfigResponse } from "../types";
+import type { ConfigResponse, NetworkInterface } from "../types";
 
 vi.mock("../utils", async (importOriginal) => {
   const original = await importOriginal<typeof import("../utils")>();
@@ -39,10 +39,10 @@ const baseConfig: ConfigResponse = {
   verboseLog: false,
 };
 
-function setupMocks(configOverride?: Partial<ConfigResponse>) {
+function setupMocks(configOverride?: Partial<ConfigResponse>, interfaces: NetworkInterface[] = []) {
   const config = { ...baseConfig, ...configOverride };
   mockFetchJson.mockImplementation((url: string) => {
-    if (url === "/api/interfaces") return Promise.resolve([]);
+    if (url === "/api/interfaces") return Promise.resolve(interfaces);
     if (url === "/api/config") return Promise.resolve(config);
     if (url.includes("detect-system-proxy"))
       return Promise.resolve({ proxy: "" });
@@ -336,13 +336,38 @@ describe("App", () => {
     }
   });
 
+  it("keeps existing Company routing settings in a collapsed disclosure and saves them intact", async () => {
+    const company = {
+      companyDomains: ["internal.example"],
+      companyIface: "aTrust",
+      companyDNS: "https://dns.example/dns-query",
+      companyDNSBootstrap: ["192.168.3.53"],
+    };
+    setupMocks(company, [{ name: "aTrust", index: 7 }]);
+    await renderApp();
+    await user.click(screen.getByRole("tab", { name: "Network & DNS" }));
+    const summary = screen.getByText("Advanced Company Routing");
+    expect(summary.closest("details")).not.toHaveAttribute("open");
+    await user.click(summary);
+    expect(summary.closest("details")).toHaveAttribute("open");
+    expect(screen.getByText("internal.example")).toBeVisible();
+    expect(screen.getByLabelText("Company Interface (Company VPN)")).toHaveValue("aTrust");
+    expect(screen.getByLabelText("Company DNS")).toHaveValue(company.companyDNS);
+    expect(screen.getByLabelText("Company DNS bootstrap IPs")).toHaveValue("192.168.3.53");
+    await user.click(summary);
+    await user.click(screen.getByRole("tab", { name: "General" }));
+    await user.click(screen.getByLabelText(/auto-start proxy/i));
+    await user.click(screen.getByLabelText("Save"));
+    expect(mockPost).toHaveBeenCalledWith("/api/config", expect.objectContaining(company));
+  });
+
   it("preserves edits across tabs and saves every section together", async () => {
     await renderApp();
     await user.click(screen.getByLabelText(/auto-start proxy/i));
     await user.click(screen.getByRole("tab", { name: "Network & DNS" }));
     await user.clear(screen.getByLabelText("SOCKS5 Port"));
     await user.type(screen.getByLabelText("SOCKS5 Port"), "9090");
-    await user.click(screen.getByRole("tab", { name: "Routing Rules" }));
+    await user.click(screen.getByText("Advanced Company Routing"));
     await user.type(screen.getByLabelText("Company Domains"), "example.test{Enter}");
     await user.click(screen.getByRole("tab", { name: "Network & DNS" }));
     expect(screen.getByLabelText("SOCKS5 Port")).toHaveValue(9090);
@@ -389,7 +414,7 @@ describe("App", () => {
       await user.keyboard("{End}");
       expect(rules).toHaveFocus();
       await user.tab();
-      expect(screen.getByLabelText("Company Domains")).toHaveFocus();
+      expect(screen.getByLabelText("Bypass Domains (Direct)")).toHaveFocus();
     } finally {
       if (original) Object.defineProperty(Element.prototype, "checkVisibility", original);
       else Reflect.deleteProperty(Element.prototype, "checkVisibility");

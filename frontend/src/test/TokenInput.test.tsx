@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import TokenInput from "../components/TokenInput";
 
@@ -42,6 +42,23 @@ describe("TokenInput", () => {
     const input = screen.getByRole("textbox");
     await userEvent.type(input, "new.com{Enter}");
     expect(onChange).toHaveBeenCalledWith(["new.com"]);
+  });
+
+  it.each([
+    { isComposing: true },
+    { isComposing: false, keyCode: 229 },
+  ])("waits for a separate Enter after IME confirmation (%j)", (imeEvent) => {
+    const onChange = vi.fn();
+    render(<TokenInput {...baseProps} onChange={onChange} />);
+    const input = screen.getByRole("textbox");
+
+    fireEvent.change(input, { target: { value: "例子.test" } });
+    expect(fireEvent.keyDown(input, { key: "Enter", ...imeEvent })).toBe(true);
+    expect(onChange).not.toHaveBeenCalled();
+    expect(input).toHaveValue("例子.test");
+
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onChange).toHaveBeenCalledExactlyOnceWith(["例子.test"]);
   });
 
   it("calls onChange with new token when comma is pressed", async () => {

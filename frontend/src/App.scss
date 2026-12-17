@@ -140,6 +140,20 @@
   padding: 0;
 }
 
+.advanced-settings {
+  summary {
+    cursor: pointer;
+    padding-block: 0.5rem;
+    font-weight: 600;
+  }
+}
+
+.advanced-settings__fields {
+  display: grid;
+  gap: 1rem;
+  padding-block-start: 0.75rem;
+}
+
 .field {
   display: flex;
   flex-direction: column;

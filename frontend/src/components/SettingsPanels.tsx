@@ -270,28 +270,51 @@ export function GeneralSettingsPanel({
         />
         <DNSRouteFields disabled={isLoading || gfwProxyActive} form={form} prefix="gfw" label="GFW" setField={setField} />
 
-        <InterfaceSelector
-          disabled={isLoading}
-          label="Company Interface (Company VPN)"
-          onChange={(val) => setField("companyIface", val)}
-          onDetect={makeDetectHandler(
-            "company",
-            "Company Interface (Company VPN)",
-            onInterfacesLoaded,
-            (val) => setField("companyIface", val),
-            setToast,
-          )}
-          onDetectError={(error) =>
-            setToast({
-              kind: "error",
-              message:
-                error instanceof Error ? error.message : "Auto-detect failed.",
-            })
-          }
-          options={interfaceOptions}
-          value={form.companyIface}
-        />
-        <DNSRouteFields disabled={isLoading} form={form} prefix="company" label="Company" setField={setField} />
+        <details className="advanced-settings">
+          <summary>Advanced Company Routing</summary>
+          <div className="advanced-settings__fields">
+            <div className="field">
+              <label htmlFor="company-domains">Company Domains</label>
+              <TokenInput
+                describedBy="company-domains-description"
+                disabled={isLoading}
+                id="company-domains"
+                onChange={(nextDomains) => {
+                  setField("companyDomains", nextDomains);
+                }}
+                placeholder="e.g. company.com"
+                tokens={form.companyDomains}
+              />
+              <p className="field-description" id="company-domains-description">
+                Domains routed through Company VPN. Use comma, Enter, or paste to
+                add domains.
+              </p>
+            </div>
+
+            <InterfaceSelector
+              disabled={isLoading}
+              label="Company Interface (Company VPN)"
+              onChange={(val) => setField("companyIface", val)}
+              onDetect={makeDetectHandler(
+                "company",
+                "Company Interface (Company VPN)",
+                onInterfacesLoaded,
+                (val) => setField("companyIface", val),
+                setToast,
+              )}
+              onDetectError={(error) =>
+                setToast({
+                  kind: "error",
+                  message:
+                    error instanceof Error ? error.message : "Auto-detect failed.",
+                })
+              }
+              options={interfaceOptions}
+              value={form.companyIface}
+            />
+            <DNSRouteFields disabled={isLoading} form={form} prefix="company" label="Company" setField={setField} />
+          </div>
+        </details>
       </div>
     </section>
   );
@@ -373,24 +396,6 @@ export function RulesSettingsPanel({
     <section className="panel">
       <header className="panel__header">Routing Rules</header>
       <div className="panel__body">
-        <div className="field">
-          <label htmlFor="company-domains">Company Domains</label>
-          <TokenInput
-            describedBy="company-domains-description"
-            disabled={isLoading}
-            id="company-domains"
-            onChange={(nextDomains) => {
-              setField("companyDomains", nextDomains);
-            }}
-            placeholder="e.g. company.com"
-            tokens={form.companyDomains}
-          />
-          <p className="field-description" id="company-domains-description">
-            Domains routed through Company VPN. Use comma, Enter, or paste to
-            add domains.
-          </p>
-        </div>
-
         <div className="field">
           <label htmlFor="bypass-domains">Bypass Domains (Direct)</label>
           <TokenInput

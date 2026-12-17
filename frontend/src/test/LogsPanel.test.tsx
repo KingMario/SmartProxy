@@ -1,12 +1,10 @@
 import { describe, it, expect, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import LogsPanel from "../components/LogsPanel";
-import { createRef } from "react";
 
 const baseProps = {
   isClearingLogs: false,
-  logRef: createRef<HTMLDivElement>(),
   onClearLogs: vi.fn(),
   visibleLogs: [],
 };
@@ -21,6 +19,34 @@ describe("LogsPanel", () => {
   it("renders nothing in the log console when logs are empty", () => {
     const { container } = render(<LogsPanel {...baseProps} visibleLogs={[]} />);
     expect(container.querySelector(".log-console")?.children).toHaveLength(0);
+  });
+
+  it("follows new logs near the bottom, pauses when scrolled up, and resumes at the bottom", () => {
+    const { rerender } = render(<LogsPanel {...baseProps} visibleLogs={["line 1"]} />);
+    const log = screen.getByRole("log");
+    let height = 300;
+    Object.defineProperties(log, {
+      scrollHeight: { get: () => height },
+      clientHeight: { value: 100 },
+    });
+
+    log.scrollTop = 176;
+    fireEvent.scroll(log);
+    height = 400;
+    rerender(<LogsPanel {...baseProps} visibleLogs={["line 1", "line 2"]} />);
+    expect(log.scrollTop).toBe(400);
+
+    log.scrollTop = 50;
+    fireEvent.scroll(log);
+    height = 500;
+    rerender(<LogsPanel {...baseProps} visibleLogs={["line 2", "line 3"]} />);
+    expect(log.scrollTop).toBe(50);
+
+    log.scrollTop = 400;
+    fireEvent.scroll(log);
+    height = 600;
+    rerender(<LogsPanel {...baseProps} visibleLogs={["line 3", "line 4"]} />);
+    expect(log.scrollTop).toBe(600);
   });
 
   it("calls onClearLogs when Clear is clicked", async () => {
