@@ -37,18 +37,17 @@ func (s *trafficSampler) sample(ctx context.Context, rows []observedConnection, 
 	if ctx.Err() != nil {
 		return
 	}
-	system := systemTraffic(ctx)
+	if console != nil {
+		endpoint := console.String()
+		for i := range rows {
+			if rows[i].Local == endpoint || rows[i].Remote == endpoint {
+				rows[i].Excluded = true
+			}
+		}
+	}
+	fillSystemTraffic(ctx, rows)
 	if ctx.Err() != nil {
 		return
-	}
-	for i := range rows {
-		row := &rows[i]
-		if console != nil && (row.Local == console.String() || row.Remote == console.String()) {
-			row.Excluded = true
-		}
-		if row.TrafficBytes == nil {
-			row.TrafficBytes = system[trafficKey{row.PID, row.Local, row.Remote, ""}]
-		}
 	}
 	s.update(rows, time.Now())
 }

@@ -13,6 +13,29 @@ describe("ConnectionsPanel", () => {
     read.mockReset();
   });
 
+  it("explains restricted Windows counters while keeping proxy totals available", async () => {
+    read.mockResolvedValue([
+      { pid: 1, local: "a", remote: "b", trafficIssue: "permission" },
+      {
+        pid: 2,
+        local: "c",
+        remote: "d",
+        entry: "HTTP",
+        upRate: 2048,
+        downRate: 4096,
+      },
+    ]);
+    render(<ConnectionsPanel />);
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "administrator access",
+    );
+    expect(screen.getByText("↑ Total upload").parentElement).toHaveTextContent(
+      "2.0 KiB/s",
+    );
+    expect(screen.getAllByRole("listitem")[0]).toHaveTextContent("—");
+    fireEvent.click(screen.getByLabelText("Active only"));
+    expect(screen.getAllByRole("listitem")).toHaveLength(1);
+  });
   it("filters established sockets and displays the two legs of a session", async () => {
     read.mockResolvedValue([
       {

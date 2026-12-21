@@ -34,8 +34,17 @@ Sort by upload speed, download speed, bytes sent or bytes received. **Active onl
 shows sockets with traffic since the previous sample. Rates use elapsed time
 between samples. A dash indicates missing data or a first sample. Proxy counters
 track forwarded bytes for the life of each session. On macOS, other sockets
-use per-connection byte counts from `nettop` when available. Windows shows
-traffic counters for SmartProxy sessions only.
+use per-connection byte counts from `nettop` when available. On Windows,
+SmartProxy reads existing TCP EStats counters for other applications. When
+running as administrator, it enables missing data counters on established
+IPv4 connections as the panel samples them. SmartProxy never prompts for
+elevation or disables shared counters. Collection can remain enabled until
+the connection closes. Totals may omit traffic sent before collection began.
+Windows TCP byte counts include retransmitted data and exclude TCP headers.
+
+With standard privileges, Windows sockets without readable counters show
+a dash and a permission notice. SmartProxy session counters remain available
+regardless of elevation.
 
 The two totals cover sampled established IPv4 connections before filters.
 A proxy session counts once, excluding its local peer and outbound socket.

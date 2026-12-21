@@ -1,7 +1,7 @@
-//go:build !darwin
+//go:build !darwin && !windows
 
 package main
 
 import "context"
 
-func systemTraffic(context.Context) map[trafficKey]*TrafficBytes { return nil }
+func fillSystemTraffic(context.Context, []observedConnection) {}

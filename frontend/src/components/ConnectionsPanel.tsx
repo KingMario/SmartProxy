@@ -18,8 +18,15 @@ type Connection = {
   upRate?: number;
   downRate?: number;
   excluded?: boolean;
+  trafficIssue?: keyof typeof trafficIssues;
 };
 
+const trafficIssues = {
+  permission:
+    "Windows requires administrator access to enable counters for some connections. Proxy traffic is still measured.",
+  unsupported: "Windows TCP statistics are unavailable on this system.",
+  unavailable: "Windows could not read counters for this connection.",
+};
 const metrics = [
   ["upRate", "Upload speed", "↑ Upload"],
   ["downRate", "Download speed", "↓ Download"],
@@ -116,8 +123,16 @@ export default function ConnectionsPanel() {
             {paused ? "Paused" : "Live · 1s"}
             {updated && ` · ${updated}`}
           </span>
-          <span>Established IPv4 · Read only</span>
+          <span>Established IPv4</span>
         </div>
+        {(["permission", "unsupported"] as const).map(
+          (issue) =>
+            rows.some((row) => row.trafficIssue === issue && !row.excluded) && (
+              <small role="status" key={issue}>
+                {trafficIssues[issue]}
+              </small>
+            ),
+        )}
         <div className="connections__totals">
           <div>
             <small>↑ Total upload</small>
@@ -229,6 +244,11 @@ export default function ConnectionsPanel() {
                     </span>
                   </summary>
                   <div className="connections__addresses">
+                    {row.trafficIssue && (
+                      <div>
+                        <small>{trafficIssues[row.trafficIssue]}</small>
+                      </div>
+                    )}
                     {row.excluded && (
                       <small>
                         Excluded from totals · duplicate leg or local console

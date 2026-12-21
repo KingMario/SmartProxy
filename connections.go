@@ -87,7 +87,8 @@ type tcpOwner struct {
 type observedConnection struct {
 	*TrafficBytes
 	*TrafficRate
-	Excluded bool `json:"excluded,omitempty"`
+	TrafficIssue string `json:"trafficIssue,omitempty"`
+	Excluded     bool   `json:"excluded,omitempty"`
 
 	App       string `json:"app"`
 	PID       uint32 `json:"pid"`

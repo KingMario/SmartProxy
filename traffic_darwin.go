@@ -9,14 +9,20 @@ import (
 	"time"
 )
 
-func systemTraffic(ctx context.Context) map[trafficKey]*TrafficBytes {
+func fillSystemTraffic(ctx context.Context, rows []observedConnection) {
 	ctx, cancel := context.WithTimeout(ctx, 900*time.Millisecond)
 	defer cancel()
 	out, err := exec.CommandContext(ctx, "/usr/bin/nettop", "-n", "-m", "tcp", "-L", "1", "-x", "-J", "bytes_in,bytes_out").Output()
 	if err != nil {
-		return nil
+		return
 	}
-	return parseTraffic(string(out))
+	system := parseTraffic(string(out))
+	for i := range rows {
+		row := &rows[i]
+		if row.TrafficBytes == nil {
+			row.TrafficBytes = system[trafficKey{row.PID, row.Local, row.Remote, ""}]
+		}
+	}
 }
 
 func parseTraffic(data string) map[trafficKey]*TrafficBytes {
