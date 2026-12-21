@@ -82,9 +82,6 @@ func (p *ProxyServer) dialDirectHTTP(host, target string, trace *dialTrace) (net
 
 func (p *ProxyServer) lookupFixedDNS(ctx context.Context, host string, info interfaceInfo, cfg Config) ([]string, error) {
 	if cfg.HTTPProxyDoHEnabled {
-		if err := validateFixedDoH(cfg.HTTPProxyDoH, cfg.HTTPProxyDoHBootstrap); err != nil {
-			return nil, err
-		}
 		p.initDNS()
 		return p.fixedDNS.lookup(ctx, host, outboundRoute{dns: cfg.HTTPProxyDoH, bootstrap: cfg.HTTPProxyDoHBootstrap}, info)
 	}

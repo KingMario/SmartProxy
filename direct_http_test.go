@@ -462,3 +462,92 @@ func TestFixedDoHBoundAndIsolated(t *testing.T) {
 		t.Fatalf("expected bootstrap error, got %v", err)
 	}
 }
+
+func TestFixedDoHFailover(t *testing.T) {
+	info := loopbackInfo(t)
+	cfg := Config{HTTPProxyDoHEnabled: true, HTTPProxyDoH: "https://example.com/dns-query", HTTPProxyDoHBootstrap: []string{"192.0.2.1", "192.0.2.2"}}
+	for _, mode := range []string{"tls", "timeout", "503", "malformed", "servfail", "both", "nxdomain"} {
+		t.Run(mode, func(t *testing.T) {
+			var backupCalls atomic.Int32
+			backup := testDNSServer(t, func(q *dnsmessage.Message) *dnsmessage.Message {
+				backupCalls.Add(1)
+				return testDNSAnswer(q, [4]byte{192, 0, 2, 42}, 30)
+			})
+			primary := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch mode {
+				case "timeout":
+					time.Sleep(300 * time.Millisecond)
+				case "malformed":
+					w.Header().Set("Content-Type", "application/dns-message")
+					w.Write([]byte("invalid"))
+				case "servfail", "nxdomain":
+					var q dnsmessage.Message
+					body, _ := io.ReadAll(r.Body)
+					if err := q.Unpack(body); err != nil {
+						t.Error(err)
+						return
+					}
+					q.Response = true
+					q.RCode = dnsmessage.RCodeServerFailure
+					if mode == "nxdomain" {
+						q.RCode = dnsmessage.RCodeNameError
+					}
+					wire, _ := q.Pack()
+					w.Header().Set("Content-Type", "application/dns-message")
+					w.Write(wire)
+				default:
+					w.WriteHeader(http.StatusServiceUnavailable)
+				}
+			}))
+			defer primary.Close()
+			p := &ProxyServer{}
+			p.initDNS()
+			defer p.resetDNS()
+			var order []string
+			p.fixedDNS.newClient = func(endpoint string, ips []string, binding interfaceInfo) *http.Client {
+				if len(ips) != 1 || binding != info || endpoint != cfg.HTTPProxyDoH {
+					t.Fatalf("unexpected client binding %v %v %v", endpoint, ips, binding)
+				}
+				order = append(order, ips[0])
+				server := primary
+				if ips[0] == cfg.HTTPProxyDoHBootstrap[1] && mode != "both" {
+					server = backup
+				}
+				client := newFixedDNSClient(endpoint, ips, binding)
+				tr := client.Transport.(*http.Transport)
+				tr.TLSClientConfig = server.Client().Transport.(*http.Transport).TLSClientConfig.Clone()
+				if mode == "tls" && server == primary {
+					tr.TLSClientConfig.ServerName = "wrong.invalid"
+				}
+				tr.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
+					return newInterfaceDialer(binding, time.Second).DialContext(ctx, "tcp4", server.Listener.Addr().String())
+				}
+				return client
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 600*time.Millisecond)
+			defer cancel()
+			ips, err := p.lookupFixedDNS(ctx, "localhost", info, cfg)
+			if mode == "nxdomain" {
+				if err == nil || len(order) != 1 || backupCalls.Load() != 0 {
+					t.Fatalf("unexpected negative result %v %v", order, err)
+				}
+				return
+			}
+			if !reflect.DeepEqual(order, cfg.HTTPProxyDoHBootstrap) {
+				t.Fatalf("request order %v, err %v", order, err)
+			}
+			if mode == "both" {
+				if err == nil || len(ips) != 0 || strings.Count(err.Error(), "HTTP 503") != 2 {
+					t.Fatalf("expected two errors: %v %v", ips, err)
+				}
+				return
+			}
+			if err != nil || !reflect.DeepEqual(ips, []string{"192.0.2.42"}) {
+				t.Fatalf("backup answer %v: %v", ips, err)
+			}
+			if _, err := p.lookupFixedDNS(ctx, "localhost", info, cfg); err != nil || backupCalls.Load() != 1 {
+				t.Fatalf("backup result not cached: %v", err)
+			}
+		})
+	}
+}

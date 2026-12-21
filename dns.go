@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"mime"
@@ -40,6 +41,7 @@ type routedDNSResolver struct {
 	cache      map[dnsCacheKey]dnsCacheEntry
 	clients    map[dnsBinding]*http.Client
 	now        func() time.Time
+	fixed      bool
 	newClient  func(string, []string, interfaceInfo) *http.Client
 }
 
@@ -53,6 +55,7 @@ func newRoutedDNSResolver() *routedDNSResolver {
 func (p *ProxyServer) initDNS() {
 	p.dnsOnce.Do(func() {
 		p.fixedDNS = newRoutedDNSResolver()
+		p.fixedDNS.fixed = true
 		p.fixedDNS.newClient = newFixedDNSClient
 		if p.dns == nil {
 			p.dns = newRoutedDNSResolver()
@@ -176,6 +179,11 @@ func (r *routedDNSResolver) lookup(ctx context.Context, host string, route outbo
 	if err != nil {
 		return nil, err
 	}
+	if r.fixed {
+		if err := validateFixedDoH(route.dns, route.bootstrap); err != nil {
+			return nil, err
+		}
+	}
 	if u == nil {
 		addresses, err := net.DefaultResolver.LookupIPAddr(ctx, host)
 		if err != nil {
@@ -201,44 +209,10 @@ func (r *routedDNSResolver) lookup(ctx context.Context, host string, route outbo
 		return ips, nil
 	}
 	generation := r.generation
-	client := r.clients[binding]
-	if client == nil {
-		if len(r.clients) >= 16 {
-			for _, old := range r.clients {
-				old.CloseIdleConnections()
-			}
-			clear(r.clients)
-		}
-		client = r.newClient(binding.endpoint, route.bootstrap, info)
-		r.clients[binding] = client
-	}
 	r.mu.Unlock()
-
-	current := host
-	visited := make(map[string]bool)
-	ttl := 5 * time.Minute
-	var ips []string
-	for hop := 0; hop < 8; hop++ {
-		if visited[current] {
-			return nil, fmt.Errorf("DNS CNAME loop for %s", host)
-		}
-		visited[current] = true
-		var next string
-		var answerTTL time.Duration
-		ips, next, answerTTL, err = lookupDoH(ctx, client, binding.endpoint, current)
-		if err != nil {
-			return nil, err
-		}
-		if answerTTL < ttl {
-			ttl = answerTTL
-		}
-		if len(ips) > 0 {
-			break
-		}
-		current = next
-	}
-	if len(ips) == 0 {
-		return nil, fmt.Errorf("DNS CNAME limit exceeded for %s", host)
+	ips, ttl, err := r.resolveDoH(ctx, host, binding, route.bootstrap)
+	if err != nil {
+		return nil, err
 	}
 	if ttl > 0 {
 		r.mu.Lock()
@@ -261,6 +235,87 @@ func (r *routedDNSResolver) lookup(ctx context.Context, host string, route outbo
 		r.mu.Unlock()
 	}
 	return ips, nil
+}
+
+func (r *routedDNSResolver) clientFor(binding dnsBinding, bootstrap []string) *http.Client {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	client := r.clients[binding]
+	if client == nil {
+		if len(r.clients) >= 16 {
+			for _, old := range r.clients {
+				old.CloseIdleConnections()
+			}
+			clear(r.clients)
+		}
+		client = r.newClient(binding.endpoint, bootstrap, binding.info)
+		r.clients[binding] = client
+	}
+	return client
+}
+
+// Keep the answer cache scoped to the full configuration. Fixed-interface
+// connections are pooled per IP so a retry cannot reuse a failing server.
+func (r *routedDNSResolver) resolveDoH(ctx context.Context, host string, binding dnsBinding, bootstrap []string) ([]string, time.Duration, error) {
+	if !r.fixed {
+		return resolveDoHChain(ctx, r.clientFor(binding, bootstrap), binding.endpoint, host)
+	}
+	var failures []error
+	for i, raw := range bootstrap {
+		if err := ctx.Err(); err != nil {
+			return nil, 0, err
+		}
+		ip := strings.TrimSpace(raw)
+		binding.bootstrap = ip
+		budget := 8 * time.Second
+		if deadline, ok := ctx.Deadline(); ok {
+			// Leave time for the next resolver and the website connection.
+			budget = min(budget, time.Until(deadline)/time.Duration(len(bootstrap)-i+1))
+		}
+		attempt, cancel := context.WithTimeout(ctx, budget)
+		ips, ttl, err := resolveDoHChain(attempt, r.clientFor(binding, []string{ip}), binding.endpoint, host)
+		cancel()
+		if err == nil {
+			return ips, ttl, nil
+		}
+		var dnsErr *net.DNSError
+		if errors.As(err, &dnsErr) && dnsErr.IsNotFound {
+			return nil, 0, err
+		}
+		failures = append(failures, fmt.Errorf("DoH %s: %w", ip, err))
+	}
+	return nil, 0, errors.Join(failures...)
+}
+
+func resolveDoHChain(ctx context.Context, client *http.Client, endpoint, host string) ([]string, time.Duration, error) {
+	current := host
+	visited := make(map[string]bool)
+	ttl := 5 * time.Minute
+	var ips []string
+	var err error
+	for hop := 0; hop < 8; hop++ {
+		if visited[current] {
+			return nil, 0, fmt.Errorf("DNS CNAME loop for %s", host)
+		}
+		visited[current] = true
+		var next string
+		var answerTTL time.Duration
+		ips, next, answerTTL, err = lookupDoH(ctx, client, endpoint, current)
+		if err != nil {
+			return nil, 0, err
+		}
+		if answerTTL < ttl {
+			ttl = answerTTL
+		}
+		if len(ips) > 0 {
+			break
+		}
+		current = next
+	}
+	if len(ips) == 0 {
+		return nil, 0, fmt.Errorf("DNS CNAME limit exceeded for %s", host)
+	}
+	return ips, ttl, nil
 }
 
 func lookupDoH(ctx context.Context, client *http.Client, endpoint, host string) ([]string, string, time.Duration, error) {
