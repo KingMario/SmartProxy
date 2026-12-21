@@ -21,7 +21,7 @@
     *   JSON-based configuration for easy backup/restore.
     *   One-click build script (`build.sh`) included.
 
-### Windows connection monitor
+### Connection monitor on macOS and Windows
 
 Open **Connections** in the local console to inspect established IPv4 TCP
 sockets. Search by application, PID, endpoint, adapter or routing rule.
@@ -37,6 +37,10 @@ applications using other proxies. The adapter is inferred from the source IP,
 so a VPN redirect can appear as loopback. Short connections may be missed.
 The monitor does not inspect packets, resolve IPs to names, install drivers,
 change routes or persist snapshots.
+
+The native macOS build uses libproc to read sockets visible to the current
+user. Protected processes and processes owned by other users may be absent.
+A missing process name appears as **Unknown**. No elevated privileges are required.
 
 ### Network Quality
 

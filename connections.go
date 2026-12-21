@@ -154,12 +154,12 @@ func (p *ProxyServer) handleConnections(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if !connectionMonitorSupported {
-		http.Error(w, "Windows only", http.StatusNotImplemented)
+		http.Error(w, "Connection monitoring unavailable on this platform", http.StatusNotImplemented)
 		return
 	}
 	rows, err := p.connectionSnapshot()
 	if err != nil {
-		http.Error(w, "Unable to read the Windows TCP table", http.StatusServiceUnavailable)
+		http.Error(w, "Unable to read TCP connections", http.StatusServiceUnavailable)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
