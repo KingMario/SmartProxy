@@ -21,6 +21,47 @@
     *   JSON-based configuration for easy backup/restore.
     *   One-click build script (`build.sh`) included.
 
+### Windows connection monitor
+
+Open **Connections** in the local console to inspect established IPv4 TCP
+sockets. Search by application, PID, endpoint, adapter or routing rule.
+Expand a row to compare the application's socket with the proxy's outbound
+socket. **Pause** freezes the list and **Refresh** takes a single snapshot.
+While visible, the panel waits three seconds after each request before polling
+again. Switching tabs or hiding the page stops polling.
+
+**Via SmartProxy** matches client sockets against active tunnels in this
+instance. The target comes from the proxy request and the rule is recorded
+at dial time. Other sockets include local peers, outbound proxy sockets and
+applications using other proxies. The adapter is inferred from the source IP,
+so a VPN redirect can appear as loopback. Short connections may be missed.
+The monitor does not inspect packets, resolve IPs to names, install drivers,
+change routes or persist snapshots.
+
+### Network Quality
+
+Open **Network Quality** to compare recent SOCKS5, HTTP and fixed-interface
+HTTP connections. The view uses the last 30 minutes of the most recent
+2,048 dial outcomes across all destinations. Each incoming proxy request
+counts once even if the dialer retries several resolved IPs. Filter by
+route or search for a host, port, source IP, proxy entry or rule. Expand a
+group for failure stages, timing and transfer details.
+
+* Success means that the outbound connection or upstream tunnel was ready.
+  Client TLS, HTTP response status and page load times are outside this metric.
+* Mean, median and nearest-rank P95 describe successful setup times. Lookup
+  time includes DNS cache hits. TCP dial time sums attempts, including any
+  system resolution needed to reach an upstream proxy. A dash means no sample.
+* Route is the selected interface or policy. System and upstream traffic is
+  not attributed to a physical adapter. The last successful source IP is
+  displayed separately. Timeouts are included in failures.
+* Transfer totals are posted when a session closes. Combined rate divides
+  bytes forwarded in both directions by summed session durations, including
+  idle time. This is not a link capacity test.
+* Samples contain host and port, never request paths or payloads. The bounded
+  in-memory buffer is cleared by **Clear all** or process exit. **Pause**
+  stops refreshing the display only. No active probing or route changes occur.
+
 ## 🛠 Installation & Build
 
 ### Prerequisites

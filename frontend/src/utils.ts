@@ -128,6 +128,8 @@ export function getConfigSignature(config: ConfigResponse): string {
 
 export function normalizeStatus(nextStatus: StatusResponse): StatusResponse {
   return {
+    connectionMonitor: nextStatus.connectionMonitor,
+    qualityMonitor: nextStatus.qualityMonitor,
     httpProxyIface: nextStatus.httpProxyIface,
     httpProxyPort: nextStatus.httpProxyPort,
     directHttpProxyPort: nextStatus.directHttpProxyPort,

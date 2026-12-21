@@ -1,0 +1,158 @@
+package main
+
+import (
+	"encoding/json"
+	"net"
+	"net/http"
+	"net/netip"
+	"sort"
+	"time"
+)
+
+type socketPair struct{ local, remote netip.AddrPort }
+type proxySession struct {
+	entry, rule, target string
+	outbound            socketPair
+}
+
+func tcpPair(local, remote net.Addr) (socketPair, bool) {
+	l, lok := local.(*net.TCPAddr)
+	r, rok := remote.(*net.TCPAddr)
+	if !lok || !rok {
+		return socketPair{}, false
+	}
+	endpoint := func(a *net.TCPAddr) netip.AddrPort {
+		return netip.AddrPortFrom(a.AddrPort().Addr().Unmap(), uint16(a.Port))
+	}
+	return socketPair{endpoint(l), endpoint(r)}, true
+}
+
+// Keep the decision made at dial time, even if the user edits rules later.
+// Session mapping lasts only for the tunnel. Quality samples have a separate lifetime.
+func (p *ProxyServer) proxyDial(client net.Conn, entry string) httpProxyDial {
+	return func(host, target string) (net.Conn, *transferMeter, error) {
+		start := time.Now()
+		var trace dialTrace
+		var remote net.Conn
+		var err error
+		rule := "Fixed"
+		if entry == "Fixed HTTP" {
+			remote, err = p.dialDirectHTTP(host, target, &trace)
+		} else {
+			route := p.selectRoute(host)
+			rule = route.rule
+			if route.upstream != "" {
+				rule += " via upstream"
+			}
+			remote, err = p.dialRoute(host, target, route, &trace)
+		}
+		if usesSystemRoute(host) {
+			rule = "Private IP · system"
+		}
+		meter := p.quality.record(start, qualityKey{Target: target, Entry: entry, Rule: rule}, trace, remote, err)
+		if err == nil && connectionMonitorSupported {
+			in, clientOK := tcpPair(client.RemoteAddr(), client.LocalAddr())
+			out, remoteOK := tcpPair(remote.LocalAddr(), remote.RemoteAddr())
+			if clientOK && remoteOK {
+				p.sessions.Store(in, proxySession{entry, rule, target, out})
+			}
+		}
+		return remote, meter, err
+	}
+}
+
+func (p *ProxyServer) forgetSession(client net.Conn) {
+	if connectionMonitorSupported {
+		if pair, ok := tcpPair(client.RemoteAddr(), client.LocalAddr()); ok {
+			p.sessions.Delete(pair)
+		}
+	}
+}
+
+type tcpOwner struct {
+	pair socketPair
+	pid  uint32
+}
+
+type observedConnection struct {
+	App       string `json:"app"`
+	PID       uint32 `json:"pid"`
+	Local     string `json:"local"`
+	Remote    string `json:"remote"`
+	Adapter   string `json:"adapter"`
+	Entry     string `json:"entry,omitempty"`
+	Rule      string `json:"rule,omitempty"`
+	Target    string `json:"target,omitempty"`
+	OutLocal  string `json:"outLocal,omitempty"`
+	OutRemote string `json:"outRemote,omitempty"`
+}
+
+func (p *ProxyServer) describeConnections(sockets []tcpOwner, names map[uint32]string, adapters map[netip.Addr]string) []observedConnection {
+	rows := make([]observedConnection, 0, len(sockets))
+	for _, s := range sockets {
+		pair := s.pair
+		row := observedConnection{App: names[s.pid], PID: s.pid, Local: pair.local.String(), Remote: pair.remote.String()}
+		addr := pair.local.Addr()
+		if value, ok := p.sessions.Load(pair); ok {
+			session := value.(proxySession)
+			row.Entry, row.Rule, row.Target = session.entry, session.rule, session.target
+			row.OutLocal, row.OutRemote = session.outbound.local.String(), session.outbound.remote.String()
+			addr = session.outbound.local.Addr()
+		}
+		row.Adapter = adapters[addr]
+		if addr.IsLoopback() {
+			row.Adapter = "Loopback"
+		}
+		rows = append(rows, row)
+	}
+	sort.Slice(rows, func(i, j int) bool {
+		a, b := rows[i], rows[j]
+		if (a.Entry == "") != (b.Entry == "") {
+			return a.Entry != ""
+		}
+		if a.App != b.App {
+			return a.App < b.App
+		}
+		if a.PID != b.PID {
+			return a.PID < b.PID
+		}
+		if a.Remote != b.Remote {
+			return a.Remote < b.Remote
+		}
+		return a.Local < b.Local
+	})
+	return rows
+}
+
+func allowObservation(w http.ResponseWriter, r *http.Request) bool {
+	w.Header().Set("Cache-Control", "no-store")
+	host, _, _ := net.SplitHostPort(r.Host)
+	peer, _, _ := net.SplitHostPort(r.RemoteAddr)
+	if !net.ParseIP(peer).IsLoopback() || !(net.ParseIP(host).IsLoopback() || host == "localhost") || r.Header.Get("X-SmartProxy-Observe") != "1" {
+		http.Error(w, "Local console only", http.StatusForbidden)
+		return false
+	}
+	return true
+}
+
+func (p *ProxyServer) handleConnections(w http.ResponseWriter, r *http.Request) {
+	if !allowObservation(w, r) {
+		return
+	}
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", "GET")
+		http.Error(w, "GET only", http.StatusMethodNotAllowed)
+		return
+	}
+	if !connectionMonitorSupported {
+		http.Error(w, "Windows only", http.StatusNotImplemented)
+		return
+	}
+	rows, err := p.connectionSnapshot()
+	if err != nil {
+		http.Error(w, "Unable to read the Windows TCP table", http.StatusServiceUnavailable)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(rows)
+}

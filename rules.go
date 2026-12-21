@@ -132,6 +132,7 @@ func (p *ProxyServer) selectIface(host string) string {
 }
 
 type outboundRoute struct {
+	rule      string
 	iface     string
 	dns       string
 	bootstrap []string
@@ -154,14 +155,15 @@ func (p *ProxyServer) selectRoute(host string) outboundRoute {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
 	cfg := p.Config
-	route := outboundRoute{iface: cfg.DefaultIface, dns: cfg.DefaultDNS, bootstrap: cfg.DefaultDNSBootstrap}
+	route := outboundRoute{rule: "Default", iface: cfg.DefaultIface, dns: cfg.DefaultDNS, bootstrap: cfg.DefaultDNSBootstrap}
 	switch {
 	case matchesDomains(host, cfg.BypassDomains):
+		route.rule = "Bypass"
 	case matchesDomains(host, cfg.CompanyDomains) && cfg.CompanyIface != "":
-		route = outboundRoute{iface: cfg.CompanyIface, dns: cfg.CompanyDNS, bootstrap: cfg.CompanyDNSBootstrap}
+		route = outboundRoute{rule: "Company", iface: cfg.CompanyIface, dns: cfg.CompanyDNS, bootstrap: cfg.CompanyDNSBootstrap}
 	case net.ParseIP(host) != nil:
 	case p.isGFWDomainLocked(host):
-		route = outboundRoute{iface: cfg.GFWIface, dns: cfg.GFWDNS, bootstrap: cfg.GFWDNSBootstrap, upstream: cfg.GFWProxy}
+		route = outboundRoute{rule: "GFW", iface: cfg.GFWIface, dns: cfg.GFWDNS, bootstrap: cfg.GFWDNSBootstrap, upstream: cfg.GFWProxy}
 	}
 	route.bootstrap = append([]string(nil), route.bootstrap...)
 	return route

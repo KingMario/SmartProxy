@@ -72,6 +72,21 @@ describe("App", () => {
   });
 
   // ── Initial render ────────────────────────────────────────────────────────
+  it("only reads Windows connections while the Connections tab is active", async () => {
+    const fallback = mockFetchJson.getMockImplementation() as typeof fetchJson;
+    const observe = vi.fn<(init?: RequestInit) => Promise<unknown>>(() => new Promise(() => {}));
+    mockFetchJson.mockImplementation((url: string, init?: RequestInit) => {
+      if (url === "/api/status") return Promise.resolve({ running: true, connectionMonitor: true });
+      if (url === "/api/connections") return observe(init);
+      return fallback(url, init);
+    });
+    await renderApp();
+    expect(observe).not.toHaveBeenCalled();
+    await user.click(await screen.findByRole("tab", { name: "Connections" }));
+    expect(observe).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole("tab", { name: "General" }));
+    expect(observe.mock.calls[0][0]?.signal?.aborted).toBe(true);
+  });
 
   it("waits for a status request to settle before polling again and aborts on unmount", async () => {
     vi.useFakeTimers();

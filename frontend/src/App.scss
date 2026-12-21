@@ -62,6 +62,9 @@
 
 .settings-tabs__list {
   display: flex;
+  @media (width > 1080px) {
+    flex-wrap: wrap;
+  }
   overflow-x: auto;
   gap: 0.25rem;
   margin-bottom: 1rem;

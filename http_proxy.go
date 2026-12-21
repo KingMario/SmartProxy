@@ -8,7 +8,6 @@ import (
 	"net"
 	"net/http"
 	"strings"
-	"sync"
 )
 
 func (p *ProxyServer) startHTTPProxy() error {
@@ -36,7 +35,7 @@ func (p *ProxyServer) startHTTPProxy() error {
 	return nil
 }
 
-type httpProxyDial func(host, target string) (net.Conn, error)
+type httpProxyDial func(host, target string) (net.Conn, *transferMeter, error)
 
 func (p *ProxyServer) startDirectHTTPProxy() error {
 	ln, err := net.Listen("tcp", fmt.Sprintf("0.0.0.0:%d", directHTTPProxyPortConst))
@@ -53,7 +52,7 @@ func (p *ProxyServer) startDirectHTTPProxy() error {
 			if err != nil {
 				return
 			}
-			go p.handleHTTPConnectionWithDial(conn, p.dialDirectHTTP)
+			go p.handleHTTPConnectionWithDial(conn, p.proxyDial(conn, "Fixed HTTP"))
 		}
 	}()
 	return nil
@@ -61,7 +60,7 @@ func (p *ProxyServer) startDirectHTTPProxy() error {
 
 func (p *ProxyServer) handleHTTPConnect(client net.Conn, reader io.Reader, target string, dial httpProxyDial) {
 	host, _, _ := net.SplitHostPort(target)
-	remote, err := dial(host, target)
+	remote, meter, err := dial(host, target)
 	if err != nil {
 		p.addLog(fmt.Sprintf("HTTP CONNECT %s: %v", target, err))
 		client.Write([]byte("HTTP/1.1 502 Bad Gateway\r\n\r\n"))
@@ -69,31 +68,16 @@ func (p *ProxyServer) handleHTTPConnect(client net.Conn, reader io.Reader, targe
 	}
 	defer remote.Close()
 	client.Write([]byte("HTTP/1.1 200 Connection Established\r\n\r\n"))
-	var wg sync.WaitGroup
-	wg.Add(2)
-	go func() {
-		defer wg.Done()
-		io.Copy(remote, reader)
-		if tcp, ok := remote.(*net.TCPConn); ok {
-			tcp.CloseWrite()
-		}
-	}()
-	go func() {
-		defer wg.Done()
-		io.Copy(client, remote)
-		if tcp, ok := client.(*net.TCPConn); ok {
-			tcp.CloseWrite()
-		}
-	}()
-	wg.Wait()
+	relayTunnel(client, reader, remote, meter)
 }
 
 func (p *ProxyServer) handleHTTPConnection(client net.Conn) {
-	p.handleHTTPConnectionWithDial(client, p.dialRemote)
+	p.handleHTTPConnectionWithDial(client, p.proxyDial(client, "HTTP"))
 }
 
 func (p *ProxyServer) handleHTTPConnectionWithDial(client net.Conn, dial httpProxyDial) {
 	defer client.Close()
+	defer p.forgetSession(client)
 	br := bufio.NewReader(client)
 	req, err := http.ReadRequest(br)
 	if err != nil {
@@ -120,7 +104,7 @@ func (p *ProxyServer) handleHTTPConnectionWithDial(client net.Conn, dial httpPro
 		target = net.JoinHostPort(target, "80")
 	}
 	host, _, _ := net.SplitHostPort(target)
-	remote, err := dial(host, target)
+	remote, meter, err := dial(host, target)
 	if err != nil {
 		p.addLog(fmt.Sprintf("HTTP %s: %v", target, err))
 		client.Write([]byte("HTTP/1.1 502 Bad Gateway\r\n\r\n"))
@@ -136,12 +120,26 @@ func (p *ProxyServer) handleHTTPConnectionWithDial(client net.Conn, dial httpPro
 	req.Close = true
 	req.Header.Del("Proxy-Authorization")
 	req.Header.Del("Proxy-Connection")
-	if err := req.Write(remote); err != nil {
+	upload := &countWriter{w: remote}
+	var down int64
+	defer func() { meter.finish(upload.n, down) }()
+	if err := req.Write(upload); err != nil {
 		return
 	}
 	if req.Body != nil {
 		req.Body.Close()
 	}
 
-	io.Copy(client, remote)
+	down, _ = io.Copy(client, remote)
+}
+
+type countWriter struct {
+	w io.Writer
+	n int64
+}
+
+func (w *countWriter) Write(b []byte) (int, error) {
+	n, err := w.w.Write(b)
+	w.n += int64(n)
+	return n, err
 }

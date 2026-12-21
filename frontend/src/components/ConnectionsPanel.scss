@@ -1,0 +1,57 @@
+.connections {
+  .panel__header { flex-wrap: wrap; }
+  h2 { margin: 0; font: inherit; }
+  .panel__body { gap: 0.75rem; }
+  &__actions, &__filters, &__meta {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+  &__meta, small { font-size: 0.8rem; opacity: 0.8; }
+  &__meta { justify-content: space-between; font-variant-numeric: tabular-nums; }
+  &__filters button {
+    cursor: pointer;
+    background: transparent;
+    color: inherit;
+    font-size: 0.85rem;
+    padding: 0.35rem 0.6rem;
+    border: 1px solid #8895a555;
+    border-radius: 1rem;
+    &[aria-pressed="true"] { background: #1859ad; color: white; }
+  }
+  &__list {
+    max-height: 52vh;
+    overflow: auto;
+    scrollbar-gutter: stable;
+    font-size: 0.88rem;
+  }
+  details { border-top: 1px solid #8895a544; overflow-wrap: anywhere; }
+  summary {
+    display: grid;
+    grid-template-columns: 0.75rem minmax(0, 1fr) minmax(0, auto);
+    gap: 0.25rem 0.45rem;
+    align-items: baseline;
+    padding: 0.65rem 0.25rem;
+    cursor: pointer;
+    &::before { content: "▸"; opacity: 0.7; }
+    &:hover { background: #809bbc13; }
+    code { grid-column: 2; }
+  }
+  details[open] summary::before { content: "▾"; }
+  &__app { font-weight: 600; }
+  small { font-weight: 400; }
+  &__adapter, &__route { text-align: right; font-size: 0.8rem; }
+  &__adapter { font-weight: 600; }
+  &__route { color: #15684e; }
+  &__addresses { padding: 0 0.5rem 0.75rem 1.45rem; line-height: 1.7; }
+  code { font-size: 0.8rem; }
+  @media (prefers-color-scheme: dark) {
+    &__route { color: #82daba; }
+  }
+  @media (max-width: 800px) {
+    &__list { max-height: none; overflow: visible; }
+    summary { grid-template-columns: 0.75rem 1fr; }
+    &__adapter, &__route { grid-column: 2; text-align: left; }
+  }
+}

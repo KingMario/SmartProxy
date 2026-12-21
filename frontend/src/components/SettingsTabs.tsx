@@ -5,6 +5,7 @@ type SettingsSection = {
   id: string;
   label: string;
   content: ReactNode;
+  activeOnly?: boolean;
 };
 
 function SettingsTabs({ sections }: { sections: SettingsSection[] }) {
@@ -104,7 +105,7 @@ function SettingsTabs({ sections }: { sections: SettingsSection[] }) {
             }}
             role="tabpanel"
           >
-            {section.content}
+            {(!section.activeOnly || index === activeIndex) && section.content}
           </div>
         ))}
       </div>

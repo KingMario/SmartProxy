@@ -3,6 +3,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import "./App.scss";
 
 import AppHeader from "./components/AppHeader";
+import ConnectionsPanel from "./components/ConnectionsPanel";
+import QualityPanel from "./components/QualityPanel";
 import LogsPanel from "./components/LogsPanel";
 import SettingsTabs from "./components/SettingsTabs";
 import {
@@ -417,6 +419,22 @@ function App() {
                     />
                   ),
                 },
+                ...(status.connectionMonitor
+                  ? [{
+                      id: "connections",
+                      label: "Connections",
+                      activeOnly: true,
+                      content: <ConnectionsPanel />,
+                    }]
+                  : []),
+                ...(status.qualityMonitor
+                  ? [{
+                      id: "quality",
+                      label: "Network Quality",
+                      activeOnly: true,
+                      content: <QualityPanel />,
+                    }]
+                  : []),
               ]}
             />
           </div>

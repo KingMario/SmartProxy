@@ -10,6 +10,8 @@ import (
 )
 
 type ProxyServer struct {
+	quality             qualityLog
+	sessions            sync.Map // client TCP endpoints -> live proxySession
 	dnsOnce             sync.Once
 	dns                 *routedDNSResolver
 	interfaceCache      *interfaceCache
@@ -173,28 +175,35 @@ func (p *ProxyServer) handleConnection(client net.Conn) {
 	port := int(buf[0])<<8 | int(buf[1])
 	targetAddr := net.JoinHostPort(host, fmt.Sprintf("%d", port))
 
-	remote, err := p.dialRemote(host, targetAddr)
+	defer p.forgetSession(client)
+	remote, meter, err := p.proxyDial(client, "SOCKS5")(host, targetAddr)
 	if err != nil {
 		client.Write([]byte{0x05, 0x05, 0x00, 0x01, 0, 0, 0, 0, 0, 0})
 		return
 	}
 	defer remote.Close()
 	client.Write([]byte{0x05, 0x00, 0x00, 0x01, 0, 0, 0, 0, 0, 0})
+	relayTunnel(client, client, remote, meter)
+}
+
+func relayTunnel(client net.Conn, reader io.Reader, remote net.Conn, meter *transferMeter) {
+	var up, down int64
 	var wg sync.WaitGroup
 	wg.Add(2)
 	go func() {
 		defer wg.Done()
-		io.Copy(remote, client)
+		up, _ = io.Copy(remote, reader)
 		if tcp, ok := remote.(*net.TCPConn); ok {
 			tcp.CloseWrite()
 		}
 	}()
 	go func() {
 		defer wg.Done()
-		io.Copy(client, remote)
+		down, _ = io.Copy(client, remote)
 		if tcp, ok := client.(*net.TCPConn); ok {
 			tcp.CloseWrite()
 		}
 	}()
 	wg.Wait()
+	meter.finish(up, down)
 }

@@ -23,6 +23,8 @@ func gfwListUpdateHandler(p *ProxyServer) http.HandlerFunc {
 }
 
 func setupAPIHandlers(p *ProxyServer) {
+	http.HandleFunc("/api/connections", p.handleConnections)
+	http.HandleFunc("/api/quality", p.handleQuality)
 	http.HandleFunc("/api/interfaces", func(w http.ResponseWriter, r *http.Request) {
 		ifaces, _ := net.Interfaces()
 		var list []map[string]interface{}
@@ -79,6 +81,8 @@ func setupAPIHandlers(p *ProxyServer) {
 		p.logMu.Lock()
 		json.NewEncoder(w).Encode(map[string]interface{}{
 			"running":             p.running,
+			"connectionMonitor":   connectionMonitorSupported,
+			"qualityMonitor":      true,
 			"port":                p.Config.Port,
 			"httpProxyPort":       p.httpProxyPort,
 			"httpProxyIface":      p.Config.HTTPProxyIface,

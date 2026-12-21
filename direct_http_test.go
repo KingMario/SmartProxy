@@ -48,7 +48,7 @@ func testHTTPProxy(t *testing.T, p *ProxyServer, direct bool) string {
 				return
 			}
 			if direct {
-				go p.handleHTTPConnectionWithDial(conn, p.dialDirectHTTP)
+				go p.handleHTTPConnectionWithDial(conn, p.proxyDial(conn, "Fixed HTTP"))
 			} else {
 				go p.handleHTTPConnection(conn)
 			}
@@ -119,6 +119,10 @@ func TestFixedHTTPMissingInterfaceReturns502(t *testing.T) {
 		if resp.StatusCode != 502 {
 			t.Fatalf("missing interface %q: %s", iface, resp.Status)
 		}
+		rows := p.quality.snapshot(time.Now())
+		if len(rows) != 1 || rows[0].Failures["Interface"] != 1 || rows[0].Success != 0 || rows[0].Entry != "Fixed HTTP" {
+			t.Fatalf("unexpected failure stats: %+v", rows)
+		}
 	}
 }
 
@@ -146,21 +150,38 @@ func TestHTTPProxySequentialRequestsDoNotStall(t *testing.T) {
 					t.Fatalf("request %d: body %q, err %v", request+1, body, err)
 				}
 			}
+			rows := p.quality.snapshot(time.Now())
+			if len(rows) != 1 || rows[0].Success != 2 || rows[0].DNSCount != 0 || (rows[0].Entry == "Fixed HTTP") != direct {
+				t.Fatalf("unexpected HTTP stats: %+v", rows)
+			}
 		})
 	}
 }
 
+func listenTestDNS(t *testing.T) (net.Listener, net.PacketConn) {
+	t.Helper()
+	// Windows can reserve a port for TCP while still offering it to UDP.
+	var lastErr error
+	for range 10 {
+		tcp, err := net.Listen("tcp4", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		udp, err := net.ListenPacket("udp4", tcp.Addr().String())
+		if err == nil {
+			return tcp, udp
+		}
+		tcp.Close()
+		lastErr = err
+	}
+	t.Fatalf("no shared TCP/UDP test port: %v", lastErr)
+	return nil, nil
+}
+
 func TestInterfaceDNSBindsUDPAndTCPAndDoesNotFallback(t *testing.T) {
 	info := loopbackInfo(t)
-	udp, err := net.ListenPacket("udp4", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	tcp, udp := listenTestDNS(t)
 	defer udp.Close()
-	tcp, err := net.Listen("tcp4", udp.LocalAddr().String())
-	if err != nil {
-		t.Fatal(err)
-	}
 	defer tcp.Close()
 	var udpQueries, tcpQueries atomic.Int32
 	go func() {

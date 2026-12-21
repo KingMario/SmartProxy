@@ -11,13 +11,17 @@ import (
 	"time"
 )
 
-func (p *ProxyServer) dialViaProxy(proxyAddr, targetAddr string) (net.Conn, error) {
+func (p *ProxyServer) dialViaProxy(proxyAddr, targetAddr string, trace *dialTrace) (net.Conn, error) {
 	proxyAddr = strings.TrimPrefix(proxyAddr, "http://")
+	trace.route = "Upstream"
+	done := trace.startTCP()
 	conn, err := net.DialTimeout("tcp", proxyAddr, 10*time.Second)
+	done()
 	if err != nil {
 		return nil, err
 	}
 
+	trace.stage = "Upstream"
 	fmt.Fprintf(conn, "CONNECT %s HTTP/1.1\r\nHost: %s\r\n\r\n", targetAddr, targetAddr)
 
 	br := bufio.NewReader(conn)
@@ -50,10 +54,14 @@ func dialResolvedIP(ctx context.Context, ip, port string, info interfaceInfo) (n
 }
 
 func (p *ProxyServer) dialRemote(host, targetAddr string) (net.Conn, error) {
+	return p.dialRoute(host, targetAddr, p.selectRoute(host), &dialTrace{})
+}
+
+func (p *ProxyServer) dialRoute(host, targetAddr string, route outboundRoute, trace *dialTrace) (net.Conn, error) {
 	if usesSystemRoute(host) {
+		defer trace.startTCP()()
 		return net.DialTimeout("tcp4", targetAddr, 15*time.Second)
 	}
-	route := p.selectRoute(host)
 	p.mu.RLock()
 	verbose := p.Config.VerboseLog
 	p.mu.RUnlock()
@@ -62,10 +70,11 @@ func (p *ProxyServer) dialRemote(host, targetAddr string) (net.Conn, error) {
 		if verbose {
 			p.addLog(fmt.Sprintf("[GFW] %s -> Upstream Proxy %s", targetAddr, route.upstream))
 		}
-		return p.dialViaProxy(route.upstream, targetAddr)
+		return p.dialViaProxy(route.upstream, targetAddr, trace)
 	}
 
 	targetIface := route.iface
+	trace.route = targetIface
 	info, err := p.resolveInterface(targetIface, false)
 	if err != nil {
 		err = fmt.Errorf("resolve interface %q for %s: %w", targetIface, targetAddr, err)
@@ -79,15 +88,16 @@ func (p *ProxyServer) dialRemote(host, targetAddr string) (net.Conn, error) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	conn, err := p.dialResolved(ctx, targetAddr, route, info, verbose)
+	conn, err := p.dialResolved(ctx, targetAddr, route, info, verbose, trace)
 	if err != nil && targetIface != "" && isInterfaceError(err) {
 		current, refreshErr := p.resolveInterface(targetIface, true)
 		if refreshErr != nil {
+			trace.stage = "Interface"
 			return nil, fmt.Errorf("refresh interface %q: %w", targetIface, refreshErr)
 		}
 		// Retry only when a fresh snapshot identifies a different binding.
 		if current != info {
-			return p.dialResolved(ctx, targetAddr, route, current, verbose)
+			return p.dialResolved(ctx, targetAddr, route, current, verbose, trace)
 		}
 	}
 	return conn, err
@@ -101,15 +111,19 @@ func dialWithInterfaceContext(ctx context.Context, targetAddr string, info inter
 	return dialInterfaceTCP(ctx, targetAddr, info, 15*time.Second)
 }
 
-func (p *ProxyServer) dialResolved(ctx context.Context, targetAddr string, route outboundRoute, info interfaceInfo, verbose bool) (net.Conn, error) {
+func (p *ProxyServer) dialResolved(ctx context.Context, targetAddr string, route outboundRoute, info interfaceInfo, verbose bool, trace *dialTrace) (net.Conn, error) {
+	trace.route = route.iface
 	host, port, err := net.SplitHostPort(targetAddr)
 	if err != nil {
 		return nil, err
 	}
 	if net.ParseIP(host) != nil {
+		defer trace.startTCP()()
 		return dialWithInterfaceContext(ctx, targetAddr, info)
 	}
+	doneDNS := trace.startDNS()
 	ips, err := p.dnsResolver().lookup(ctx, host, route, info)
+	doneDNS()
 	if err != nil {
 		p.addLog(fmt.Sprintf("[DNS] %s via interface %s: %v", host, route.iface, err))
 		return nil, err
@@ -130,7 +144,13 @@ func (p *ProxyServer) dialResolved(ctx context.Context, targetAddr string, route
 			}
 			attempt, cancel = context.WithTimeout(ctx, timeout)
 		}
+		trace.route = route.iface
+		if usesSystemRoute(ip) {
+			trace.route = "System"
+		}
+		done := trace.startTCP()
 		conn, err := dialResolvedIP(attempt, ip, port, info)
+		done()
 		cancel()
 		if err == nil {
 			return conn, nil

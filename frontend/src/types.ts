@@ -49,6 +49,8 @@ export type FormState = {
 };
 
 export type StatusResponse = {
+  connectionMonitor?: boolean;
+  qualityMonitor?: boolean;
   httpProxyIface?: string;
   httpProxyPort?: number;
   directHttpProxyPort?: number;

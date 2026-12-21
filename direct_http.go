@@ -11,15 +11,18 @@ import (
 
 // Fixed-interface traffic never uses domain routing, DoH, an upstream proxy,
 // or the VPN redirect compatibility path. Internal IPs use the system route.
-func (p *ProxyServer) dialDirectHTTP(host, target string) (net.Conn, error) {
+func (p *ProxyServer) dialDirectHTTP(host, target string, trace *dialTrace) (net.Conn, error) {
 	if usesSystemRoute(host) {
+		defer trace.startTCP()()
 		return net.DialTimeout("tcp4", target, 15*time.Second)
 	}
 	p.mu.RLock()
 	iface, verbose := p.Config.HTTPProxyIface, p.Config.VerboseLog
 	servers := append([]string(nil), p.Config.HTTPProxyDNS...)
 	p.mu.RUnlock()
+	trace.route = iface
 	if iface == "" {
+		trace.route = "Unconfigured"
 		return nil, fmt.Errorf("select an outgoing interface for HTTP port 17891")
 	}
 	info, err := p.resolveInterface(iface, true)
@@ -32,6 +35,7 @@ func (p *ProxyServer) dialDirectHTTP(host, target string) (net.Conn, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	if net.ParseIP(host) == nil && len(servers) == 0 {
+		trace.stage = "DNS"
 		servers, err = interfaceDNSServers(ctx, info.index)
 		if err != nil {
 			return nil, fmt.Errorf("DNS for interface %q: %w", iface, err)
@@ -44,7 +48,14 @@ func (p *ProxyServer) dialDirectHTTP(host, target string) (net.Conn, error) {
 	if verbose {
 		p.addLog(fmt.Sprintf("[HTTP 17891] resolving %s via %s (%s), DNS servers %v", host, iface, info.ip, servers))
 	}
+	var doneDNS func()
+	if net.ParseIP(host) == nil {
+		doneDNS = trace.startDNS()
+	}
 	ips, err := lookupInterfaceDNS(ctx, host, info, endpoints)
+	if doneDNS != nil {
+		doneDNS()
+	}
 	if err != nil {
 		return nil, fmt.Errorf("DNS %s on interface %q: %w", host, iface, err)
 	}
@@ -60,10 +71,14 @@ func (p *ProxyServer) dialDirectHTTP(host, target string) (net.Conn, error) {
 		deadline, _ := ctx.Deadline()
 		attempt, stop := context.WithTimeout(ctx, time.Until(deadline)/time.Duration(len(ips)-i))
 		dialer := newInterfaceDialer(info, 15*time.Second)
+		trace.route = iface
 		if usesSystemRoute(ip) {
+			trace.route = "System"
 			dialer = &net.Dialer{}
 		}
+		done := trace.startTCP()
 		conn, err := dialer.DialContext(attempt, "tcp4", net.JoinHostPort(ip, port))
+		done()
 		stop()
 		if err == nil {
 			if verbose {
