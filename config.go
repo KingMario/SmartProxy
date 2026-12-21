@@ -30,6 +30,10 @@ type Config struct {
 	GFWDNSBootstrap     []string `json:"gfwDNSBootstrap"`
 	CompanyDNS          string   `json:"companyDNS"`
 	CompanyDNSBootstrap []string `json:"companyDNSBootstrap"`
+
+	HTTPProxyDoHEnabled   bool     `json:"httpProxyDoHEnabled"`
+	HTTPProxyDoH          string   `json:"httpProxyDoH"`
+	HTTPProxyDoHBootstrap []string `json:"httpProxyDoHBootstrap"`
 }
 
 func (p *ProxyServer) saveConfig() error {
@@ -72,10 +76,32 @@ func validateHTTPProxyConfig(cfg Config) error {
 	if cfg.Port == httpProxyPortConst || cfg.Port == directHTTPProxyPortConst {
 		return fmt.Errorf("SOCKS5 port must differ from HTTP ports 17890 and 17891")
 	}
+	if cfg.HTTPProxyDoHEnabled {
+		if err := validateFixedDoH(cfg.HTTPProxyDoH, cfg.HTTPProxyDoHBootstrap); err != nil {
+			return err
+		}
+	}
 	for _, server := range cfg.HTTPProxyDNS {
 		ip := net.ParseIP(strings.TrimSpace(server))
 		if ip == nil || ip.To4() == nil || ip.IsUnspecified() {
 			return fmt.Errorf("HTTP proxy DNS servers must be IPv4 addresses")
+		}
+	}
+	return nil
+}
+
+func validateFixedDoH(endpoint string, bootstrap []string) error {
+	u, err := parseDNSEndpoint(endpoint)
+	if err != nil || u == nil {
+		return fmt.Errorf("port 17891 requires an HTTPS DoH URL")
+	}
+	if len(bootstrap) == 0 {
+		return fmt.Errorf("port 17891 requires at least one DoH Bootstrap IPv4 address")
+	}
+	for _, addr := range bootstrap {
+		ip := net.ParseIP(strings.TrimSpace(addr))
+		if ip.To4() == nil || ip.IsUnspecified() {
+			return fmt.Errorf("port 17891 DoH Bootstrap entries must be IPv4 addresses")
 		}
 	}
 	return nil

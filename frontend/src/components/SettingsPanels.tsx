@@ -349,7 +349,11 @@ export function HttpProxyPanel({
           onChange={(val) => setField("httpProxyIface", val)}
           options={interfaceOptions}
           value={form.httpProxyIface}
-          warningMessage={!form.httpProxyIface ? "Select an interface to use port 17891." : undefined}
+          warningMessage={
+            !form.httpProxyIface
+              ? "Select an interface to use port 17891."
+              : undefined
+          }
         />
 
         <div className="status-card">
@@ -359,23 +363,78 @@ export function HttpProxyPanel({
           Port 17891 uses only the selected interface for DNS and connections.
           Domain routing rules and the GFW upstream proxy do not apply.
         </p>
-        <div className="field">
-          <label htmlFor="http-proxy-dns">Interface DNS servers (optional)</label>
+        <label className="switch" htmlFor="fixed-doh">
           <input
-            id="http-proxy-dns"
+            type="checkbox"
+            id="fixed-doh"
             disabled={isLoading}
-            value={form.httpProxyDNS}
-            onChange={(event) => setField("httpProxyDNS", event.target.value)}
-            placeholder="Automatic from selected interface"
-            aria-describedby="http-proxy-dns-hint"
+            checked={form.httpProxyDoHEnabled}
+            onChange={(event) =>
+              setField("httpProxyDoHEnabled", event.target.checked)
+            }
           />
-          <small className="field-hint" id="http-proxy-dns-hint">
-            Leave blank to use this interface's DNS servers. Or enter IPv4 DNS
-            addresses separated by commas. DNS and connection failures are reported
-            without switching to another interface. For local access, select your
-            Ethernet or Wi-Fi interface.
-          </small>
-        </div>
+          <span>Use DNS over HTTPS (DoH)</span>
+        </label>
+        {form.httpProxyDoHEnabled ? (
+          <>
+            <div className="field">
+              <label htmlFor="fixed-doh-url">DoH URL</label>
+              <input
+                id="fixed-doh-url"
+                type="url"
+                required
+                disabled={isLoading}
+                value={form.httpProxyDoH}
+                onChange={(event) =>
+                  setField("httpProxyDoH", event.target.value)
+                }
+                placeholder="https://dns.alidns.com/dns-query"
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="fixed-doh-bootstrap">
+                Bootstrap IPv4 addresses (required)
+              </label>
+              <input
+                id="fixed-doh-bootstrap"
+                required
+                disabled={isLoading}
+                value={form.httpProxyDoHBootstrap}
+                onChange={(event) =>
+                  setField("httpProxyDoHBootstrap", event.target.value)
+                }
+                placeholder="223.5.5.5, 223.6.6.6"
+                aria-describedby="fixed-doh-hint"
+              />
+              <small className="field-hint" id="fixed-doh-hint">
+                Enter one or more IPv4 addresses for the DoH server, separated
+                by commas. If DoH fails, the proxy returns an error without
+                sending plaintext DNS queries.
+              </small>
+            </div>
+          </>
+        ) : (
+          <div className="field">
+            <label htmlFor="http-proxy-dns">
+              Interface DNS servers (optional)
+            </label>
+            <input
+              id="http-proxy-dns"
+              disabled={isLoading}
+              value={form.httpProxyDNS}
+              onChange={(event) => setField("httpProxyDNS", event.target.value)}
+              placeholder="Automatic from selected interface"
+              aria-describedby="http-proxy-dns-hint"
+            />
+            <small className="field-hint" id="http-proxy-dns-hint">
+              TCP and UDP queries run in parallel. Leave blank to use this
+              interface's DNS servers. Or enter IPv4 DNS addresses separated by
+              commas. DNS and connection failures are reported without switching
+              to another interface. For local access, select your Ethernet or
+              Wi-Fi interface.
+            </small>
+          </div>
+        )}
       </div>
     </section>
   );

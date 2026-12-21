@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// Fixed-interface traffic never uses domain routing, DoH, an upstream proxy,
+// Fixed-interface traffic never uses domain routing, route-specific DNS, an upstream proxy,
 // or the VPN redirect compatibility path. Internal IPs use the system route.
 func (p *ProxyServer) dialDirectHTTP(host, target string, trace *dialTrace) (net.Conn, error) {
 	if usesSystemRoute(host) {
@@ -17,9 +17,9 @@ func (p *ProxyServer) dialDirectHTTP(host, target string, trace *dialTrace) (net
 		return net.DialTimeout("tcp4", target, 15*time.Second)
 	}
 	p.mu.RLock()
-	iface, verbose := p.Config.HTTPProxyIface, p.Config.VerboseLog
-	servers := append([]string(nil), p.Config.HTTPProxyDNS...)
+	cfg := p.Config
 	p.mu.RUnlock()
+	iface, verbose := cfg.HTTPProxyIface, cfg.VerboseLog
 	trace.route = iface
 	if iface == "" {
 		trace.route = "Unconfigured"
@@ -34,33 +34,19 @@ func (p *ProxyServer) dialDirectHTTP(host, target string, trace *dialTrace) (net
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	if net.ParseIP(host) == nil && len(servers) == 0 {
-		trace.stage = "DNS"
-		servers, err = interfaceDNSServers(ctx, info.index)
-		if err != nil {
-			return nil, fmt.Errorf("DNS for interface %q: %w", iface, err)
-		}
-	}
-	endpoints := make([]string, 0, len(servers))
-	for _, server := range servers {
-		endpoints = append(endpoints, net.JoinHostPort(strings.TrimSpace(server), "53"))
-	}
-	if verbose {
-		p.addLog(fmt.Sprintf("[HTTP 17891] resolving %s via %s (%s), DNS servers %v", host, iface, info.ip, servers))
-	}
-	var doneDNS func()
-	if net.ParseIP(host) == nil {
-		doneDNS = trace.startDNS()
-	}
-	ips, err := lookupInterfaceDNS(ctx, host, info, endpoints)
-	if doneDNS != nil {
-		doneDNS()
+	var ips []string
+	if net.ParseIP(host) != nil {
+		ips, err = lookupInterfaceDNS(ctx, host, info, nil)
+	} else {
+		done := trace.startDNS()
+		ips, err = p.lookupFixedDNS(ctx, host, info, cfg)
+		done()
 	}
 	if err != nil {
 		return nil, fmt.Errorf("DNS %s on interface %q: %w", host, iface, err)
 	}
 	if verbose {
-		p.addLog(fmt.Sprintf("[HTTP 17891] %s -> Interface %s; DNS servers %v; addresses %v", target, iface, servers, ips))
+		p.addLog(fmt.Sprintf("[HTTP 17891] %s -> Interface %s; DoH=%t; addresses %v", target, iface, cfg.HTTPProxyDoHEnabled, ips))
 	}
 	_, port, err := net.SplitHostPort(target)
 	if err != nil {
@@ -92,6 +78,32 @@ func (p *ProxyServer) dialDirectHTTP(host, target string, trace *dialTrace) (net
 		}
 	}
 	return nil, fmt.Errorf("HTTP 17891 connect %s on %q: %w", target, iface, errors.Join(failures...))
+}
+
+func (p *ProxyServer) lookupFixedDNS(ctx context.Context, host string, info interfaceInfo, cfg Config) ([]string, error) {
+	if cfg.HTTPProxyDoHEnabled {
+		if err := validateFixedDoH(cfg.HTTPProxyDoH, cfg.HTTPProxyDoHBootstrap); err != nil {
+			return nil, err
+		}
+		p.initDNS()
+		return p.fixedDNS.lookup(ctx, host, outboundRoute{dns: cfg.HTTPProxyDoH, bootstrap: cfg.HTTPProxyDoHBootstrap}, info)
+	}
+	servers := cfg.HTTPProxyDNS
+	if len(servers) == 0 {
+		var err error
+		servers, err = interfaceDNSServers(ctx, info.index)
+		if err != nil {
+			return nil, err
+		}
+	}
+	endpoints := make([]string, 0, len(servers))
+	for _, server := range servers {
+		endpoints = append(endpoints, net.JoinHostPort(strings.TrimSpace(server), "53"))
+	}
+	if cfg.VerboseLog {
+		p.addLog(fmt.Sprintf("[HTTP 17891] resolving %s via %s (%s), DNS servers %v", host, cfg.HTTPProxyIface, info.ip, servers))
+	}
+	return lookupInterfaceDNS(ctx, host, info, endpoints)
 }
 
 func lookupInterfaceDNS(ctx context.Context, host string, info interfaceInfo, servers []string) ([]string, error) {

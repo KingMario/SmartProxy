@@ -21,6 +21,9 @@ export type ConfigResponse = {
   gfwProxy: string;
   gfwlistUrl: string;
   httpProxyIface: string;
+  httpProxyDoHEnabled?: boolean;
+  httpProxyDoH?: string;
+  httpProxyDoHBootstrap?: string[];
   httpProxyDNS?: string[];
   port: number;
   verboseLog: boolean;
@@ -43,6 +46,9 @@ export type FormState = {
   gfwIface: string;
   gfwlistUrl: string;
   httpProxyIface: string;
+  httpProxyDoHEnabled: boolean;
+  httpProxyDoH: string;
+  httpProxyDoHBootstrap: string;
   httpProxyDNS: string;
   port: string;
   verboseLog: boolean;

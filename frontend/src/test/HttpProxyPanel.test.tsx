@@ -1,8 +1,13 @@
-import { describe, it, expect, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
 import { HttpProxyPanel } from "../components/SettingsPanels";
-import { defaultFormState } from "../utils";
+import {
+  buildConfigPayload,
+  createFormState,
+  defaultFormState,
+  getConfigSignature,
+} from "../utils";
 
 const interfaces = [
   { index: 0, name: "" },
@@ -18,10 +23,41 @@ const baseProps = {
 };
 
 describe("HttpProxyPanel", () => {
+  it("keeps DoH and plain DNS settings separate when switching modes", async () => {
+    const setField = vi.fn();
+    const form = {
+      ...defaultFormState,
+      httpProxyDNS: "192.0.2.1",
+      httpProxyDoH: "https://dns.example/dns-query",
+      httpProxyDoHBootstrap: "192.0.2.2, 192.0.2.3",
+    };
+    const { rerender } = render(
+      <HttpProxyPanel {...baseProps} form={form} setField={setField} />,
+    );
+    await userEvent.click(screen.getByLabelText("Use DNS over HTTPS (DoH)"));
+    expect(setField).toHaveBeenCalledWith("httpProxyDoHEnabled", true);
+    const active = { ...form, httpProxyDoHEnabled: true };
+    const payload = buildConfigPayload(active, "");
+    expect(payload.httpProxyDoHBootstrap).toEqual(["192.0.2.2", "192.0.2.3"]);
+    expect(getConfigSignature(payload)).not.toBe(
+      getConfigSignature(buildConfigPayload(form, "")),
+    );
+    const restored = createFormState(payload);
+    expect(restored).toEqual(active);
+    rerender(<HttpProxyPanel {...baseProps} form={restored} />);
+    expect(screen.getByLabelText("DoH URL")).toBeRequired();
+    expect(screen.getByLabelText(/Bootstrap IPv4/)).toBeRequired();
+    expect(
+      screen.queryByLabelText("Interface DNS servers (optional)"),
+    ).toBeNull();
+  });
   it("edits the dedicated interface DNS servers", async () => {
     const setField = vi.fn();
     render(<HttpProxyPanel {...baseProps} setField={setField} />);
-    await userEvent.type(screen.getByLabelText("Interface DNS servers (optional)"), "1");
+    await userEvent.type(
+      screen.getByLabelText("Interface DNS servers (optional)"),
+      "1",
+    );
     expect(setField).toHaveBeenCalledWith("httpProxyDNS", "1");
   });
   it("renders the HTTP proxy status text", () => {

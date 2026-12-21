@@ -25,6 +25,10 @@ func networkID(parts []string, cfg Config) string {
 	for _, ips := range [][]string{cfg.DefaultDNSBootstrap, cfg.CompanyDNSBootstrap, cfg.GFWDNSBootstrap, cfg.HTTPProxyDNS} {
 		enc.Encode(append([]string{}, ips...))
 	}
+	if cfg.HTTPProxyDoHEnabled {
+		enc.Encode(cfg.HTTPProxyDoH)
+		enc.Encode(cfg.HTTPProxyDoHBootstrap)
+	}
 	return hex.EncodeToString(h.Sum(nil)[:8])
 }
 

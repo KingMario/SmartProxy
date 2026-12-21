@@ -13,6 +13,7 @@ type ProxyServer struct {
 	quality             qualityLog
 	sessions            sync.Map // client TCP endpoints -> live proxySession
 	dnsOnce             sync.Once
+	fixedDNS            *routedDNSResolver
 	dns                 *routedDNSResolver
 	interfaceCache      *interfaceCache
 	Config              Config

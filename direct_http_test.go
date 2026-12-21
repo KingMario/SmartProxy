@@ -407,3 +407,58 @@ func TestFixedHTTPLive(t *testing.T) {
 		}
 	}
 }
+
+func TestFixedDoHRequiresEndpointAndBootstrap(t *testing.T) {
+	for _, tc := range []struct {
+		url string
+		ips []string
+	}{
+		{"", []string{"127.0.0.1"}}, {"system", []string{"127.0.0.1"}}, {"http://dns.test", []string{"127.0.0.1"}},
+		{"https://dns.test", nil}, {"https://dns.test", []string{"0.0.0.0"}}, {"https://dns.test", []string{"::1"}}, {"https://dns.test", []string{"192.0.2.1", "resolver.example"}},
+	} {
+		cfg := Config{HTTPProxyDoHEnabled: true, HTTPProxyDoH: tc.url, HTTPProxyDoHBootstrap: tc.ips}
+		if validateHTTPProxyConfig(cfg) == nil {
+			t.Errorf("accepted %v", tc)
+		}
+		cfg.HTTPProxyDoHEnabled = false
+		if err := validateHTTPProxyConfig(cfg); err != nil {
+			t.Error(err)
+		}
+	}
+}
+
+func TestFixedDoHBoundAndIsolated(t *testing.T) {
+	info := loopbackInfo(t)
+	var calls atomic.Int32
+	server := testDNSServer(t, func(q *dnsmessage.Message) *dnsmessage.Message {
+		calls.Add(1)
+		return testDNSAnswer(q, [4]byte{192, 0, 2, 7}, 60)
+	})
+	_, port, _ := net.SplitHostPort(server.Listener.Addr().String())
+	cfg := Config{HTTPProxyDoHEnabled: true, HTTPProxyDoH: "https://example.com:" + port + "/dns-query", HTTPProxyDoHBootstrap: []string{"127.0.0.1"}}
+	p := &ProxyServer{}
+	routed := p.dnsResolver()
+	defer p.resetDNS()
+	p.fixedDNS.newClient = func(endpoint string, ips []string, binding interfaceInfo) *http.Client {
+		c := newFixedDNSClient(endpoint, ips, binding)
+		c.Transport.(*http.Transport).TLSClientConfig = server.Client().Transport.(*http.Transport).TLSClientConfig.Clone()
+		return c
+	}
+	for range 2 {
+		ips, err := p.lookupFixedDNS(context.Background(), "fixed.test", info, cfg)
+		if err != nil || !reflect.DeepEqual(ips, []string{"192.0.2.7"}) {
+			t.Fatalf("fixed DoH result %v %v", ips, err)
+		}
+	}
+	if calls.Load() != 1 || len(routed.cache) != 0 || len(routed.clients) != 0 {
+		t.Fatal("fixed DoH cache or client isolation failed")
+	}
+	cfg.HTTPProxyDoH = "https://wrong.invalid:" + port + "/dns-query"
+	if ips, err := p.lookupFixedDNS(context.Background(), "localhost", info, cfg); err == nil || !strings.Contains(err.Error(), "certificate") || len(ips) != 0 {
+		t.Fatalf("expected TLS failure, got %v %v", ips, err)
+	}
+	cfg.HTTPProxyDoHBootstrap = nil
+	if _, err := p.lookupFixedDNS(context.Background(), "localhost", info, cfg); err == nil || !strings.Contains(err.Error(), "Bootstrap") {
+		t.Fatalf("expected bootstrap error, got %v", err)
+	}
+}

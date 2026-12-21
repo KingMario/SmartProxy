@@ -50,16 +50,25 @@ func newRoutedDNSResolver() *routedDNSResolver {
 	}
 }
 
-func (p *ProxyServer) dnsResolver() *routedDNSResolver {
+func (p *ProxyServer) initDNS() {
 	p.dnsOnce.Do(func() {
+		p.fixedDNS = newRoutedDNSResolver()
+		p.fixedDNS.newClient = newFixedDNSClient
 		if p.dns == nil {
 			p.dns = newRoutedDNSResolver()
 		}
 	})
+}
+func (p *ProxyServer) dnsResolver() *routedDNSResolver {
+	p.initDNS()
 	return p.dns
 }
 
-func (p *ProxyServer) resetDNS() { p.dnsResolver().clear() }
+func (p *ProxyServer) resetDNS() {
+	p.initDNS()
+	p.dns.clear()
+	p.fixedDNS.clear()
+}
 
 func (r *routedDNSResolver) clear() {
 	r.mu.Lock()
@@ -112,6 +121,20 @@ func parseDNSEndpoint(value string) (*url.URL, error) {
 }
 
 func newBoundDNSClient(endpoint string, bootstrap []string, info interfaceInfo) *http.Client {
+	return dnsHTTPClient(endpoint, bootstrap, info, dialWithInterfaceContext)
+}
+
+func newFixedDNSClient(endpoint string, bootstrap []string, info interfaceInfo) *http.Client {
+	return dnsHTTPClient(endpoint, bootstrap, info, func(ctx context.Context, address string, info interfaceInfo) (net.Conn, error) {
+		host, _, err := net.SplitHostPort(address)
+		if err != nil || net.ParseIP(host).To4() == nil || info.index <= 0 || net.ParseIP(info.ip).To4() == nil {
+			return nil, fmt.Errorf("fixed DoH requires an interface and numeric IPv4 bootstrap address")
+		}
+		return newInterfaceDialer(info, 5*time.Second).DialContext(ctx, "tcp4", address)
+	})
+}
+
+func dnsHTTPClient(endpoint string, bootstrap []string, info interfaceInfo, dial func(context.Context, string, interfaceInfo) (net.Conn, error)) *http.Client {
 	u, _ := url.Parse(endpoint)
 	transport := &http.Transport{
 		// Deliberately ignore HTTP_PROXY: DNS must use this route's interface.
@@ -127,11 +150,11 @@ func newBoundDNSClient(endpoint string, bootstrap []string, info interfaceInfo) 
 				return nil, fmt.Errorf("unexpected DNS service host")
 			}
 			if len(bootstrap) == 0 {
-				return dialWithInterfaceContext(ctx, address, info)
+				return dial(ctx, address, info)
 			}
 			var lastErr error
 			for _, ip := range bootstrap {
-				conn, err := dialWithInterfaceContext(ctx, net.JoinHostPort(strings.TrimSpace(ip), port), info)
+				conn, err := dial(ctx, net.JoinHostPort(strings.TrimSpace(ip), port), info)
 				if err == nil {
 					return conn, nil
 				}

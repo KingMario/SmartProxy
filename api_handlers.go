@@ -43,8 +43,11 @@ func setupAPIHandlers(p *ProxyServer) {
 			// Older open GUI tabs do not send DNS fields. Preserve them unless explicitly supplied.
 			p.mu.RLock()
 			cfg := Config{
-				HTTPProxyDNS: append([]string(nil), p.Config.HTTPProxyDNS...),
-				DefaultDNS:   p.Config.DefaultDNS, DefaultDNSBootstrap: append([]string(nil), p.Config.DefaultDNSBootstrap...),
+				HTTPProxyDoHEnabled:   p.Config.HTTPProxyDoHEnabled,
+				HTTPProxyDoH:          p.Config.HTTPProxyDoH,
+				HTTPProxyDoHBootstrap: append([]string(nil), p.Config.HTTPProxyDoHBootstrap...),
+				HTTPProxyDNS:          append([]string(nil), p.Config.HTTPProxyDNS...),
+				DefaultDNS:            p.Config.DefaultDNS, DefaultDNSBootstrap: append([]string(nil), p.Config.DefaultDNSBootstrap...),
 				GFWDNS: p.Config.GFWDNS, GFWDNSBootstrap: append([]string(nil), p.Config.GFWDNSBootstrap...),
 				CompanyDNS: p.Config.CompanyDNS, CompanyDNSBootstrap: append([]string(nil), p.Config.CompanyDNSBootstrap...),
 			}

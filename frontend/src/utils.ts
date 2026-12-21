@@ -17,6 +17,9 @@ export const defaultFormState: FormState = {
   gfwIface: "",
   gfwlistUrl: "",
   httpProxyIface: "",
+  httpProxyDoHEnabled: false,
+  httpProxyDoH: "",
+  httpProxyDoHBootstrap: "",
   httpProxyDNS: "",
   port: "1080",
   verboseLog: false,
@@ -67,6 +70,9 @@ export function createFormState(config: ConfigResponse): FormState {
     gfwIface: config.gfwIface ?? "",
     gfwlistUrl: config.gfwlistUrl ?? "",
     httpProxyIface: config.httpProxyIface ?? "",
+    httpProxyDoHEnabled: config.httpProxyDoHEnabled ?? false,
+    httpProxyDoH: config.httpProxyDoH ?? "",
+    httpProxyDoHBootstrap: (config.httpProxyDoHBootstrap ?? []).join(", "),
     httpProxyDNS: (config.httpProxyDNS ?? []).join(", "),
     port: String(config.port || 1080),
     verboseLog: config.verboseLog ?? false,
@@ -95,7 +101,15 @@ export function buildConfigPayload(
     gfwProxy: effectiveGfwProxy.trim(),
     gfwlistUrl: form.gfwlistUrl.trim(),
     httpProxyIface: form.httpProxyIface,
-    httpProxyDNS: form.httpProxyDNS.split(/[,\s]+/).map((ip) => ip.trim()).filter(Boolean),
+    httpProxyDoHEnabled: form.httpProxyDoHEnabled,
+    httpProxyDoH: form.httpProxyDoH.trim(),
+    httpProxyDoHBootstrap: form.httpProxyDoHBootstrap
+      .split(/[,\s]+/)
+      .filter(Boolean),
+    httpProxyDNS: form.httpProxyDNS
+      .split(/[,\s]+/)
+      .map((ip) => ip.trim())
+      .filter(Boolean),
     port: Number.parseInt(form.port, 10) || 1080,
     verboseLog: form.verboseLog,
   };
@@ -120,6 +134,9 @@ export function getConfigSignature(config: ConfigResponse): string {
     gfwProxy: config.gfwProxy.trim(),
     gfwlistUrl: config.gfwlistUrl.trim(),
     httpProxyIface: config.httpProxyIface,
+    httpProxyDoHEnabled: config.httpProxyDoHEnabled ?? false,
+    httpProxyDoH: (config.httpProxyDoH ?? "").trim(),
+    httpProxyDoHBootstrap: config.httpProxyDoHBootstrap ?? [],
     httpProxyDNS: config.httpProxyDNS ?? [],
     port: config.port,
     verboseLog: config.verboseLog,

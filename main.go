@@ -76,6 +76,10 @@ func main() {
 		log.Printf("[*] Loaded config from %s", *configPath)
 	} else {
 		log.Printf("Failed to load config: %v", err)
+		if !os.IsNotExist(err) {
+			// Never assume plaintext DNS is allowed when the saved mode is unreadable.
+			p.Config.HTTPProxyIface = ""
+		}
 	}
 
 	historyPath := filepath.Join(configDir, "route-history.json")
