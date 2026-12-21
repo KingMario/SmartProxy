@@ -255,34 +255,52 @@ func (r *routedDNSResolver) clientFor(binding dnsBinding, bootstrap []string) *h
 }
 
 // Keep the answer cache scoped to the full configuration. Fixed-interface
-// connections are pooled per IP so a retry cannot reuse a failing server.
+// queries use independent connection pools for each Bootstrap IP.
 func (r *routedDNSResolver) resolveDoH(ctx context.Context, host string, binding dnsBinding, bootstrap []string) ([]string, time.Duration, error) {
 	if !r.fixed {
 		return resolveDoHChain(ctx, r.clientFor(binding, bootstrap), binding.endpoint, host)
 	}
-	var failures []error
-	for i, raw := range bootstrap {
+	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	type result struct {
+		ips []string
+		ttl time.Duration
+		err error
+	}
+	// Each worker can finish even after another answer has won.
+	results := make(chan result, len(bootstrap))
+	seen := make(map[string]bool)
+	for _, raw := range bootstrap {
 		if err := ctx.Err(); err != nil {
 			return nil, 0, err
 		}
-		ip := strings.TrimSpace(raw)
+		ip := net.ParseIP(strings.TrimSpace(raw)).String()
+		if seen[ip] {
+			continue
+		}
+		seen[ip] = true
 		binding.bootstrap = ip
-		budget := 8 * time.Second
-		if deadline, ok := ctx.Deadline(); ok {
-			// Leave time for the next resolver and the website connection.
-			budget = min(budget, time.Until(deadline)/time.Duration(len(bootstrap)-i+1))
+		client := r.clientFor(binding, []string{ip})
+		endpoint := binding.endpoint
+		go func() {
+			ips, ttl, err := resolveDoHChain(ctx, client, endpoint, host)
+			if err != nil {
+				err = fmt.Errorf("DoH %s: %w", ip, err)
+			}
+			results <- result{ips, ttl, err}
+		}()
+	}
+	var failures []error
+	for range seen {
+		select {
+		case <-ctx.Done():
+			return nil, 0, ctx.Err()
+		case res := <-results:
+			if res.err == nil {
+				return res.ips, res.ttl, nil
+			}
+			failures = append(failures, res.err)
 		}
-		attempt, cancel := context.WithTimeout(ctx, budget)
-		ips, ttl, err := resolveDoHChain(attempt, r.clientFor(binding, []string{ip}), binding.endpoint, host)
-		cancel()
-		if err == nil {
-			return ips, ttl, nil
-		}
-		var dnsErr *net.DNSError
-		if errors.As(err, &dnsErr) && dnsErr.IsNotFound {
-			return nil, 0, err
-		}
-		failures = append(failures, fmt.Errorf("DoH %s: %w", ip, err))
 	}
 	return nil, 0, errors.Join(failures...)
 }

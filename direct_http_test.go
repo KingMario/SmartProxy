@@ -463,20 +463,36 @@ func TestFixedDoHBoundAndIsolated(t *testing.T) {
 	}
 }
 
-func TestFixedDoHFailover(t *testing.T) {
+func TestFixedDoHRace(t *testing.T) {
 	info := loopbackInfo(t)
 	cfg := Config{HTTPProxyDoHEnabled: true, HTTPProxyDoH: "https://example.com/dns-query", HTTPProxyDoHBootstrap: []string{"192.0.2.1", "192.0.2.2"}}
-	for _, mode := range []string{"tls", "timeout", "503", "malformed", "servfail", "both", "nxdomain"} {
+	for _, mode := range []string{"tls", "timeout", "slow-second", "503", "malformed", "servfail", "both", "nxdomain"} {
 		t.Run(mode, func(t *testing.T) {
 			var backupCalls atomic.Int32
+			started := make(chan struct{}, 1)
+			canceled := make(chan struct{}, 1)
 			backup := testDNSServer(t, func(q *dnsmessage.Message) *dnsmessage.Message {
 				backupCalls.Add(1)
+				if mode == "timeout" || mode == "slow-second" {
+					select {
+					case <-started:
+					case <-time.After(time.Second):
+						t.Error("queries did not overlap")
+					}
+				}
 				return testDNSAnswer(q, [4]byte{192, 0, 2, 42}, 30)
 			})
 			primary := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				switch mode {
-				case "timeout":
-					time.Sleep(300 * time.Millisecond)
+				case "timeout", "slow-second":
+					io.Copy(io.Discard, r.Body)
+					started <- struct{}{}
+					select {
+					case <-r.Context().Done():
+						canceled <- struct{}{}
+					case <-time.After(2 * time.Second):
+						t.Error("losing query not canceled")
+					}
 				case "malformed":
 					w.Header().Set("Content-Type", "application/dns-message")
 					w.Write([]byte("invalid"))
@@ -510,7 +526,11 @@ func TestFixedDoHFailover(t *testing.T) {
 				}
 				order = append(order, ips[0])
 				server := primary
-				if ips[0] == cfg.HTTPProxyDoHBootstrap[1] && mode != "both" {
+				winner := cfg.HTTPProxyDoHBootstrap[1]
+				if mode == "slow-second" {
+					winner = cfg.HTTPProxyDoHBootstrap[0]
+				}
+				if mode != "both" && ips[0] == winner {
 					server = backup
 				}
 				client := newFixedDNSClient(endpoint, ips, binding)
@@ -527,14 +547,15 @@ func TestFixedDoHFailover(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 600*time.Millisecond)
 			defer cancel()
 			ips, err := p.lookupFixedDNS(ctx, "localhost", info, cfg)
-			if mode == "nxdomain" {
-				if err == nil || len(order) != 1 || backupCalls.Load() != 0 {
-					t.Fatalf("unexpected negative result %v %v", order, err)
+			if mode == "timeout" || mode == "slow-second" {
+				select {
+				case <-canceled:
+				case <-time.After(time.Second):
+					t.Fatal("loser still pending")
 				}
-				return
 			}
 			if !reflect.DeepEqual(order, cfg.HTTPProxyDoHBootstrap) {
-				t.Fatalf("request order %v, err %v", order, err)
+				t.Fatalf("client bindings %v, err %v", order, err)
 			}
 			if mode == "both" {
 				if err == nil || len(ips) != 0 || strings.Count(err.Error(), "HTTP 503") != 2 {
