@@ -106,38 +106,78 @@ func lookupInterfaceDNS(ctx context.Context, host string, info interfaceInfo, se
 	}
 	var failures []error
 	for _, server := range servers {
-		// TCP avoids VPN-intercepted UDP DNS and its timeout on multi-VPN hosts.
-		// If TCP is unavailable, retry UDP against the same server and adapter.
-		for _, forceTCP := range []bool{true, false} {
-			resolver := &net.Resolver{PreferGo: true, StrictErrors: true, Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
-				if forceTCP {
-					network = "tcp"
-				}
-				dialer := newInterfaceDialer(info, 3*time.Second)
-				if strings.HasPrefix(network, "udp") {
-					dialer.LocalAddr = &net.UDPAddr{IP: net.ParseIP(info.ip)}
-				}
-				family := network
-				if !strings.HasSuffix(family, "4") && !strings.HasSuffix(family, "6") {
-					family += "4"
-				}
-				return dialer.DialContext(ctx, family, server)
-			}}
-			attempt, cancel := context.WithTimeout(ctx, 3*time.Second)
-			ips, err := resolver.LookupIP(attempt, "ip4", host)
-			cancel()
-			if err == nil && len(ips) > 0 {
-				result := make([]string, len(ips))
-				for i, ip := range ips {
-					result[i] = ip.String()
-				}
-				return result, nil
-			}
-			if err == nil {
-				err = fmt.Errorf("no IPv4 answer")
-			}
-			failures = append(failures, err)
+		ips, err := lookupInterfaceServer(ctx, host, info, server)
+		if err == nil {
+			return ips, nil
 		}
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		failures = append(failures, err)
 	}
 	return nil, fmt.Errorf("interface DNS query failed: %w", errors.Join(failures...))
+}
+
+// Prefer TCP on VPN hosts. A slow TCP response must not delay a usable UDP
+// answer from the same interface and server for the full query timeout.
+func lookupInterfaceServer(parent context.Context, host string, info interfaceInfo, server string) ([]string, error) {
+	ctx, cancel := context.WithTimeout(parent, 3*time.Second)
+	defer cancel()
+	type result struct {
+		ips []net.IP
+		err error
+	}
+	results := make(chan result, 2)
+	query := func(forceTCP bool) {
+		resolver := &net.Resolver{PreferGo: true, StrictErrors: true, Dial: func(_ context.Context, network, _ string) (net.Conn, error) {
+			if forceTCP {
+				network = "tcp"
+			}
+			dialer := newInterfaceDialer(info, 3*time.Second)
+			if strings.HasPrefix(network, "udp") {
+				dialer.LocalAddr = &net.UDPAddr{IP: net.ParseIP(info.ip)}
+			}
+			if !strings.HasSuffix(network, "4") && !strings.HasSuffix(network, "6") {
+				network += "4"
+			}
+			conn, err := dialer.DialContext(ctx, network, server)
+			if err == nil {
+				// LookupIP may return on cancellation while a DNS read is pending.
+				context.AfterFunc(ctx, func() { conn.Close() })
+			}
+			return conn, err
+		}}
+		ips, err := resolver.LookupIP(ctx, "ip4", host)
+		results <- result{ips, err}
+	}
+
+	go query(true)
+	timer := time.NewTimer(150 * time.Millisecond)
+	defer timer.Stop()
+	delay := timer.C
+	var failures []error
+	for len(failures) < 2 {
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-delay:
+		case r := <-results:
+			if r.err == nil && len(r.ips) > 0 {
+				ips := make([]string, len(r.ips))
+				for i, ip := range r.ips {
+					ips[i] = ip.String()
+				}
+				return ips, nil
+			}
+			if r.err == nil {
+				r.err = fmt.Errorf("no IPv4 answer")
+			}
+			failures = append(failures, r.err)
+		}
+		if delay != nil {
+			delay = nil
+			go query(false)
+		}
+	}
+	return nil, errors.Join(failures...)
 }

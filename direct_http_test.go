@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"reflect"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -191,6 +192,8 @@ func TestInterfaceDNSBindsUDPAndTCPAndDoesNotFallback(t *testing.T) {
 	defer udp.Close()
 	defer tcp.Close()
 	var udpQueries, tcpQueries atomic.Int32
+	var stallTCP atomic.Bool
+	closed := make(chan error, 1)
 	go func() {
 		for {
 			buffer := make([]byte, 4096)
@@ -229,6 +232,15 @@ func TestInterfaceDNSBindsUDPAndTCPAndDoesNotFallback(t *testing.T) {
 				if query.Unpack(wire) != nil {
 					return
 				}
+				if stallTCP.Load() {
+					conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+					_, err := conn.Read(size[:])
+					select {
+					case closed <- err:
+					default:
+					}
+					return
+				}
 				answer := testDNSAnswer(&query, [4]byte{192, 0, 2, 25}, 30)
 				wire, _ = answer.Pack()
 				binary.BigEndian.PutUint16(size[:], uint16(len(wire)))
@@ -240,12 +252,42 @@ func TestInterfaceDNSBindsUDPAndTCPAndDoesNotFallback(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(ips, []string{"192.0.2.25"}) {
 		t.Fatalf("DNS result %v %v", ips, err)
 	}
+	if udpQueries.Load() != 0 || tcpQueries.Load() == 0 {
+		t.Fatal("expected fast TCP to complete without UDP")
+	}
+	if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
+		invalid := info
+		invalid.index = 1 << 30
+		before := tcpQueries.Load()
+		if _, err := lookupInterfaceDNS(context.Background(), "unbound.invalid", invalid, []string{udp.LocalAddr().String()}); err == nil {
+			t.Fatal("DNS succeeded with a nonexistent interface")
+		}
+		if tcpQueries.Load() != before || udpQueries.Load() != 0 {
+			t.Fatal("DNS reached the server despite a failed interface binding")
+		}
+	}
+	stallTCP.Store(true)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	ips, err = lookupInterfaceDNS(ctx, "slow-tcp.invalid", info, []string{udp.LocalAddr().String()})
+	if err != nil || !reflect.DeepEqual(ips, []string{"192.0.2.25"}) || udpQueries.Load() == 0 {
+		t.Fatalf("slow TCP did not trigger a timely UDP answer: %v %v", ips, err)
+	}
+	select {
+	case err := <-closed:
+		if err != io.EOF {
+			t.Fatalf("pending TCP query did not close cleanly: %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("pending TCP query was not canceled")
+	}
 	tcp.Close()
+	beforeUDP := udpQueries.Load()
 	if _, err := lookupInterfaceDNS(context.Background(), "udp-fallback.invalid", info, []string{udp.LocalAddr().String()}); err != nil {
 		t.Fatal(err)
 	}
-	if udpQueries.Load() == 0 || tcpQueries.Load() == 0 {
-		t.Fatal("DNS did not try both UDP and TCP")
+	if udpQueries.Load() == beforeUDP {
+		t.Fatal("DNS did not retry UDP on TCP refusal")
 	}
 	if _, err := lookupInterfaceDNS(context.Background(), "www.google.com", info, nil); err == nil {
 		t.Fatal("missing DNS fell back to global resolver")
