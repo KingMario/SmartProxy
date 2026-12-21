@@ -11,6 +11,7 @@ import (
 
 type ProxyServer struct {
 	quality             qualityLog
+	traffic             trafficSampler
 	sessions            sync.Map // client TCP endpoints -> live proxySession
 	dnsOnce             sync.Once
 	fixedDNS            *routedDNSResolver
@@ -194,14 +195,14 @@ func relayTunnel(client net.Conn, reader io.Reader, remote net.Conn, meter *tran
 	wg.Add(2)
 	go func() {
 		defer wg.Done()
-		up, _ = io.Copy(remote, reader)
+		up, _ = io.Copy(countWriter{remote, &meter.uploaded}, reader)
 		if tcp, ok := remote.(*net.TCPConn); ok {
 			tcp.CloseWrite()
 		}
 	}()
 	go func() {
 		defer wg.Done()
-		down, _ = io.Copy(client, remote)
+		down, _ = io.Copy(countWriter{client, &meter.downloaded}, remote)
 		if tcp, ok := client.(*net.TCPConn); ok {
 			tcp.CloseWrite()
 		}

@@ -13,6 +13,7 @@ type socketPair struct{ local, remote netip.AddrPort }
 type proxySession struct {
 	entry, rule, target string
 	outbound            socketPair
+	meter               *transferMeter
 }
 
 func tcpPair(local, remote net.Addr) (socketPair, bool) {
@@ -63,7 +64,7 @@ func (p *ProxyServer) proxyDial(client net.Conn, entry string) httpProxyDial {
 			in, clientOK := tcpPair(client.RemoteAddr(), client.LocalAddr())
 			out, remoteOK := tcpPair(remote.LocalAddr(), remote.RemoteAddr())
 			if clientOK && remoteOK {
-				p.sessions.Store(in, proxySession{entry, rule, target, out})
+				p.sessions.Store(in, proxySession{entry, rule, target, out, meter})
 			}
 		}
 		return remote, meter, err
@@ -84,6 +85,10 @@ type tcpOwner struct {
 }
 
 type observedConnection struct {
+	*TrafficBytes
+	*TrafficRate
+	Excluded bool `json:"excluded,omitempty"`
+
 	App       string `json:"app"`
 	PID       uint32 `json:"pid"`
 	Local     string `json:"local"`
@@ -98,15 +103,31 @@ type observedConnection struct {
 
 func (p *ProxyServer) describeConnections(sockets []tcpOwner, names map[uint32]string, adapters map[netip.Addr]string) []observedConnection {
 	rows := make([]observedConnection, 0, len(sockets))
+	sessions := map[socketPair]proxySession{}
+	excluded := map[socketPair]bool{}
+	p.sessions.Range(func(k, v any) bool {
+		in, out := k.(socketPair), v.(proxySession).outbound
+		sessions[in] = v.(proxySession)
+		excluded[socketPair{in.remote, in.local}] = true
+		excluded[out] = true
+		excluded[socketPair{out.remote, out.local}] = true
+		return true
+	})
 	for _, s := range sockets {
 		pair := s.pair
 		row := observedConnection{App: names[s.pid], PID: s.pid, Local: pair.local.String(), Remote: pair.remote.String()}
+		row.Excluded = excluded[pair]
+		if !row.Excluded {
+			excluded[pair] = true
+			// A local connection can be visible from both ends.
+			excluded[socketPair{pair.remote, pair.local}] = true
+		}
 		addr := pair.local.Addr()
-		if value, ok := p.sessions.Load(pair); ok {
-			session := value.(proxySession)
+		if session, ok := sessions[pair]; ok {
 			row.Entry, row.Rule, row.Target = session.entry, session.rule, session.target
 			row.OutLocal, row.OutRemote = session.outbound.local.String(), session.outbound.remote.String()
 			addr = session.outbound.local.Addr()
+			row.TrafficBytes = &TrafficBytes{session.meter.uploaded.Load(), session.meter.downloaded.Load()}
 		}
 		row.Adapter = adapters[addr]
 		if addr.IsLoopback() {
@@ -162,6 +183,8 @@ func (p *ProxyServer) handleConnections(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, "Unable to read TCP connections", http.StatusServiceUnavailable)
 		return
 	}
+	console, _ := r.Context().Value(http.LocalAddrContextKey).(net.Addr)
+	p.traffic.sample(r.Context(), rows, console)
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(rows)
 }

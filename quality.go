@@ -53,8 +53,9 @@ type transferTotals struct {
 }
 
 type transferMeter struct {
-	started time.Time
-	result  atomic.Pointer[transferTotals]
+	uploaded, downloaded atomic.Int64
+	started              time.Time
+	result               atomic.Pointer[transferTotals]
 }
 
 func (m *transferMeter) finish(up, down int64) {

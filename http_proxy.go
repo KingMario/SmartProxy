@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"sync/atomic"
 )
 
 func (p *ProxyServer) startHTTPProxy() error {
@@ -124,9 +125,8 @@ func (p *ProxyServer) handleHTTPConnectionWithDial(client net.Conn, dial httpPro
 	req.Close = true
 	req.Header.Del("Proxy-Authorization")
 	req.Header.Del("Proxy-Connection")
-	upload := &countWriter{w: remote}
-	var down int64
-	defer func() { meter.finish(upload.n, down) }()
+	upload := countWriter{remote, &meter.uploaded}
+	defer func() { meter.finish(meter.uploaded.Load(), meter.downloaded.Load()) }()
 	if err := req.Write(upload); err != nil {
 		return
 	}
@@ -134,16 +134,16 @@ func (p *ProxyServer) handleHTTPConnectionWithDial(client net.Conn, dial httpPro
 		req.Body.Close()
 	}
 
-	down, _ = io.Copy(client, remote)
+	io.Copy(countWriter{client, &meter.downloaded}, remote)
 }
 
 type countWriter struct {
 	w io.Writer
-	n int64
+	n *atomic.Int64
 }
 
-func (w *countWriter) Write(b []byte) (int, error) {
+func (w countWriter) Write(b []byte) (int, error) {
 	n, err := w.w.Write(b)
-	w.n += int64(n)
+	w.n.Add(int64(n))
 	return n, err
 }

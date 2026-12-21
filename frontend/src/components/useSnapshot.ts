@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { fetchJson } from "../utils";
 
-export function useSnapshot<T>(url: string) {
-  const { data, ...controls } = useSnapshotData<T[]>(url);
+export function useSnapshot<T>(url: string, interval = 3000) {
+  const { data, ...controls } = useSnapshotData<T[]>(url, interval);
   return { rows: data ?? [], ...controls };
 }
 
-export function useSnapshotData<T>(url: string) {
+export function useSnapshotData<T>(url: string, interval = 3000) {
   const [snapshot, setSnapshot] = useState<{ url: string; data: T }>();
   const [updated, setUpdated] = useState("");
   const [error, setError] = useState("");
@@ -38,11 +38,16 @@ export function useSnapshotData<T>(url: string) {
         setUpdated(new Date().toLocaleTimeString());
         setError("");
       } catch {
-        if (!controller.signal.aborted) setError(clear ? "Clear failed." : "Refresh failed. Retry to update the snapshot.");
+        if (!controller.signal.aborted)
+          setError(
+            clear
+              ? "Clear failed."
+              : "Refresh failed. Retry to update the snapshot.",
+          );
       } finally {
         if (!controller.signal.aborted) {
           request = undefined;
-          if (!paused) timer = window.setTimeout(read, 3000);
+          if (!paused) timer = window.setTimeout(read, interval);
         }
       }
     }
@@ -57,8 +62,16 @@ export function useSnapshotData<T>(url: string) {
       document.removeEventListener("visibilitychange", sync);
       stop();
     };
-  }, [paused, url]);
+  }, [interval, paused, url]);
 
   const data = snapshot?.url === url ? snapshot.data : undefined;
-  return { data, updated, error, paused, setPaused, refresh: () => refresh.current(), clear: () => refresh.current(true) };
+  return {
+    data,
+    updated,
+    error,
+    paused,
+    setPaused,
+    refresh: () => refresh.current(),
+    clear: () => refresh.current(true),
+  };
 }

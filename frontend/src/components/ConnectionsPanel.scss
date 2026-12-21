@@ -55,3 +55,34 @@
     &__adapter, &__route { grid-column: 2; text-align: left; }
   }
 }
+
+.connections {
+  container-type: inline-size;
+  &__totals, &__metrics {
+    display: grid;
+    gap: 0.5rem;
+    font-variant-numeric: tabular-nums;
+    small, b, strong { display: block; }
+  }
+  &__totals {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    > div { padding: 0.7rem 0.9rem; border-radius: 0.65rem; background: #4484db12; }
+    > div + div { background: #00967513; }
+    strong { font-size: 1.25rem; margin-top: 0.15rem; }
+  }
+  &__options, &__options > div {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem;
+    justify-content: space-between;
+    select { width: auto; padding: 0.35rem; font-size: 0.85rem; }
+  }
+  &__metrics {
+    grid-column: 2 / -1;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    margin-top: 0.25rem;
+    b { font-size: 0.8rem; font-weight: 600; }
+  }
+  @container (max-width: 465px) {
+    &__metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    &__totals strong { font-size: 1rem; }
+  }
+}

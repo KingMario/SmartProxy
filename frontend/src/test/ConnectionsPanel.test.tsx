@@ -15,10 +15,25 @@ describe("ConnectionsPanel", () => {
 
   it("filters established sockets and displays the two legs of a session", async () => {
     read.mockResolvedValue([
-      { app: "Sample.exe", pid: 123, local: "127.0.0.1:50000", remote: "127.0.0.1:17891",
-        adapter: "Wi-Fi", entry: "Fixed HTTP", rule: "Fixed", target: "example.test:443",
-        outLocal: "192.0.2.1:50500", outRemote: "192.0.2.2:443" },
-      { app: "Other.exe", pid: 456, local: "192.0.2.1:50001", remote: "192.0.2.3:443", adapter: "VPN" },
+      {
+        app: "Sample.exe",
+        pid: 123,
+        local: "127.0.0.1:50000",
+        remote: "127.0.0.1:17891",
+        adapter: "Wi-Fi",
+        entry: "Fixed HTTP",
+        rule: "Fixed",
+        target: "example.test:443",
+        outLocal: "192.0.2.1:50500",
+        outRemote: "192.0.2.2:443",
+      },
+      {
+        app: "Other.exe",
+        pid: 456,
+        local: "192.0.2.1:50001",
+        remote: "192.0.2.3:443",
+        adapter: "VPN",
+      },
     ]);
     render(<ConnectionsPanel />);
     const target = await screen.findByText("example.test:443");
@@ -27,12 +42,74 @@ describe("ConnectionsPanel", () => {
     expect(screen.getByText("192.0.2.1:50500 → 192.0.2.2:443")).toBeVisible();
     fireEvent.click(screen.getByText(/Via SmartProxy/));
     expect(screen.getAllByRole("listitem")).toHaveLength(1);
-    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "vpn" } });
+    fireEvent.change(screen.getByRole("searchbox"), {
+      target: { value: "vpn" },
+    });
     expect(screen.getByText("No matching connections.")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: /Other sockets/ }));
     expect(screen.getByText("192.0.2.3:443")).toBeVisible();
   });
 
+  it("sorts counters, filters idle sockets and keeps totals independent of visible duplicates", async () => {
+    const row = { app: "demo", pid: 1, local: "a", adapter: "en0" };
+    read.mockResolvedValue([
+      {
+        ...row,
+        remote: "first",
+        upRate: 1024,
+        downRate: 2048,
+        uploaded: 123,
+        downloaded: 456,
+      },
+      {
+        ...row,
+        remote: "peer",
+        upRate: 2048,
+        downRate: 1024,
+        uploaded: 456,
+        downloaded: 123,
+        excluded: true,
+      },
+      {
+        ...row,
+        remote: "idle",
+        upRate: 0,
+        downRate: 0,
+        uploaded: 0,
+        downloaded: 0,
+      },
+      { ...row, remote: "unknown" },
+    ]);
+    render(<ConnectionsPanel />);
+    await screen.findByText("first");
+    expect(screen.getByText("↑ Total upload").parentElement).toHaveTextContent(
+      "1.0 KiB/s",
+    );
+    expect(
+      screen.getByText("↓ Total download").parentElement,
+    ).toHaveTextContent("2.0 KiB/s");
+    const sort = screen.getByRole("combobox");
+    for (const [key, expected] of [
+      ["upRate", "peer"],
+      ["downRate", "first"],
+      ["uploaded", "peer"],
+      ["downloaded", "first"],
+    ]) {
+      fireEvent.change(sort, { target: { value: key } });
+      expect(screen.getAllByRole("listitem")[0]).toHaveTextContent(expected);
+    }
+    fireEvent.click(screen.getByLabelText("Reverse sort direction"));
+    expect(screen.getAllByRole("listitem")[0]).toHaveTextContent("idle");
+    expect(screen.getAllByRole("listitem")[3]).toHaveTextContent("unknown");
+    fireEvent.click(screen.getByLabelText("Active only"));
+    expect(screen.getAllByRole("listitem")).toHaveLength(2);
+    fireEvent.change(screen.getByRole("searchbox"), {
+      target: { value: "peer" },
+    });
+    expect(screen.getByText("↑ Total upload").parentElement).toHaveTextContent(
+      "1.0 KiB/s",
+    );
+  });
   it("never overlaps requests and stops when paused, hidden or unmounted", async () => {
     vi.useFakeTimers();
     read.mockImplementation(() => new Promise(() => {}));
@@ -44,7 +121,9 @@ describe("ConnectionsPanel", () => {
     fireEvent.click(screen.getByText("Pause"));
     expect(signal(0)?.aborted).toBe(true);
     read.mockResolvedValueOnce([]);
-    await act(async () => { fireEvent.click(screen.getByText("Refresh")); });
+    await act(async () => {
+      fireEvent.click(screen.getByText("Refresh"));
+    });
     await act(() => vi.advanceTimersByTimeAsync(9000));
     expect(read).toHaveBeenCalledTimes(2);
     fireEvent.click(screen.getByText("Resume"));
@@ -61,7 +140,7 @@ describe("ConnectionsPanel", () => {
     vi.useFakeTimers();
     read.mockRejectedValueOnce(new Error()).mockResolvedValueOnce([]);
     render(<ConnectionsPanel />);
-    await act(() => vi.advanceTimersByTimeAsync(2999));
+    await act(() => vi.advanceTimersByTimeAsync(999));
     expect(screen.getByRole("alert")).toBeVisible();
     await act(() => vi.advanceTimersByTimeAsync(1));
     expect(screen.queryByRole("alert")).toBeNull();

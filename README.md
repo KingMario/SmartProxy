@@ -27,8 +27,20 @@ Open **Connections** in the local console to inspect established IPv4 TCP
 sockets. Search by application, PID, endpoint, adapter or routing rule.
 Expand a row to compare the application's socket with the proxy's outbound
 socket. **Pause** freezes the list and **Refresh** takes a single snapshot.
-While visible, the panel waits three seconds after each request before polling
+While visible, the panel waits one second after each snapshot before polling
 again. Switching tabs or hiding the page stops polling.
+
+Sort by upload speed, download speed, bytes sent or bytes received. **Active only**
+shows sockets with traffic since the previous sample. Rates use elapsed time
+between samples. A dash indicates missing data or a first sample. Proxy counters
+track forwarded bytes for the life of each session. On macOS, other sockets
+use per-connection byte counts from `nettop` when available. Windows shows
+traffic counters for SmartProxy sessions only.
+
+The two totals cover sampled established IPv4 connections before filters.
+A proxy session counts once, excluding its local peer and outbound socket.
+Local console traffic and duplicate socket pairs are excluded. Connections
+that open and close between samples do not contribute to the displayed rates.
 
 **Via SmartProxy** matches client sockets against active tunnels in this
 instance. The target comes from the proxy request and the rule is recorded
