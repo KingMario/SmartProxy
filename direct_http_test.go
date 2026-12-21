@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -160,12 +161,18 @@ func TestHTTPProxySequentialRequestsDoNotStall(t *testing.T) {
 
 func listenTestDNS(t *testing.T) (net.Listener, net.PacketConn) {
 	t.Helper()
-	// Windows can reserve a port for TCP while still offering it to UDP.
+	// Windows can hand out consecutive TCP ports inside a large UDP
+	// exclusion range. Try independent loopback ports after the first miss.
 	var lastErr error
-	for range 10 {
-		tcp, err := net.Listen("tcp4", "127.0.0.1:0")
+	for attempt := range 16 {
+		addr := "127.0.0.1:0"
+		if attempt > 0 {
+			addr = fmt.Sprintf("127.0.0.1:%d", 49152+rand.IntN(16384))
+		}
+		tcp, err := net.Listen("tcp4", addr)
 		if err != nil {
-			t.Fatal(err)
+			lastErr = err
+			continue
 		}
 		udp, err := net.ListenPacket("udp4", tcp.Addr().String())
 		if err == nil {

@@ -4,54 +4,9 @@ import (
 	"context"
 	"fmt"
 	"net"
-	"os/exec"
 	"runtime"
-	"strings"
 	"time"
 )
-
-func detectSystemProxy() string {
-	if runtime.GOOS == "darwin" {
-		out, err := exec.Command("scutil", "--proxy").Output()
-		if err != nil {
-			return ""
-		}
-		s := string(out)
-		var host, port string
-		lines := strings.Split(s, "\n")
-		for _, line := range lines {
-			line = strings.TrimSpace(line)
-			if strings.HasPrefix(line, "HTTPProxy :") {
-				host = strings.TrimSpace(strings.TrimPrefix(line, "HTTPProxy :"))
-			} else if strings.HasPrefix(line, "HTTPPort :") {
-				port = strings.TrimSpace(strings.TrimPrefix(line, "HTTPPort :"))
-			}
-		}
-		if host != "" && port != "" {
-			return fmt.Sprintf("%s:%s", host, port)
-		}
-	} else if runtime.GOOS == "windows" {
-		out, err := exec.Command("reg", "query", "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings", "/v", "ProxyServer").Output()
-		if err == nil {
-			s := string(out)
-			parts := strings.Fields(s)
-			for i, p := range parts {
-				if p == "REG_SZ" && i+1 < len(parts) {
-					server := parts[i+1]
-					if strings.Contains(server, ";") {
-						for _, sub := range strings.Split(server, ";") {
-							if strings.HasPrefix(sub, "http=") {
-								return strings.TrimPrefix(sub, "http=")
-							}
-						}
-					}
-					return server
-				}
-			}
-		}
-	}
-	return ""
-}
 
 func getInterfaceInfo(ifaceName string) (int, string, error) {
 	iface, err := net.InterfaceByName(ifaceName)

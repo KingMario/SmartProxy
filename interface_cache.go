@@ -87,6 +87,7 @@ func (p *ProxyServer) startInterfaceMonitor() func() {
 	cache := newInterfaceCache(getInterfaceInfo)
 	changes := make(chan struct{}, 1)
 	stopObserver, err := observeInterfaceChanges(func() {
+		p.quality.history.invalidate()
 		cache.invalidate()
 		p.resetDNS()
 		select {

@@ -19,6 +19,7 @@ type QuickSettingsPanelProps = {
   autoUpdateGFWList: boolean;
   verboseLog: boolean;
   detectedSystemProxy: string;
+  systemProxySelf?: boolean;
   isRefreshingSystemProxy: boolean;
   onAutoStartChange: (value: boolean) => void;
   onAutoUpdateGFWListChange: (value: boolean) => void;
@@ -33,6 +34,7 @@ export function QuickSettingsPanel({
   autoUpdateGFWList,
   verboseLog,
   detectedSystemProxy,
+  systemProxySelf,
   isRefreshingSystemProxy,
   onAutoStartChange,
   onAutoUpdateGFWListChange,
@@ -94,9 +96,11 @@ export function QuickSettingsPanel({
               type="checkbox"
             />
             <span className="proxy-toggle__content">
-              {detectedSystemProxy
-                ? `Global Proxy Detected (${detectedSystemProxy}). Use it as GFW Upstream Proxy?`
-                : "Global Proxy Not Detected in system HTTP proxy settings."}{" "}
+              {systemProxySelf
+                ? "SmartProxy is the system proxy. Using it as its own upstream is disabled to prevent a loop."
+                : detectedSystemProxy
+                  ? `Global Proxy Detected (${detectedSystemProxy}). Use it as GFW Upstream Proxy?`
+                  : "Global Proxy Not Detected in system HTTP proxy settings."}{" "}
               <button
                 className="button button--link"
                 disabled={isRefreshingSystemProxy}

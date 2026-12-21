@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useSnapshot } from "./useSnapshot";
+import RouteHistory from "./RouteHistory";
 import "./QualityPanel.scss";
 
 type Quality = {
@@ -65,6 +66,19 @@ function QualityDetails({ row }: { row: Quality }) {
 }
 
 export default function QualityPanel() {
+  const [history, setHistory] = useState(false);
+  return (
+    <section className="panel quality">
+      <div className="quality__views" role="group" aria-label="Quality view">
+        <button type="button" aria-pressed={!history} onClick={() => setHistory(false)}>Live quality</button>
+        <button type="button" aria-pressed={history} onClick={() => setHistory(true)}>Route history</button>
+      </div>
+      {history ? <RouteHistory /> : <LiveQuality />}
+    </section>
+  );
+}
+
+function LiveQuality() {
   const { rows, updated, paused, setPaused, refresh, clear, error } = useSnapshot<Quality>("/api/quality");
   const [query, setQuery] = useState("");
   const [route, setRoute] = useState("");
@@ -82,7 +96,7 @@ export default function QualityPanel() {
   const button = "button button--outline button--secondary button--small";
 
   return (
-    <section className="panel quality">
+    <>
       <div className="panel__header panel__header--split">
         <h2>Proxy connection quality</h2>
         <div className="quality__actions">
@@ -90,7 +104,7 @@ export default function QualityPanel() {
           <button className={button} type="button" onClick={refresh}>Refresh</button>
           <button className="button button--outline button--danger button--small"
             type="button" disabled={!rows.length} onClick={() => {
-              if (window.confirm("Clear all quality samples, including hidden results?")) clear();
+              if (window.confirm("Clear all live samples? Saved route history will be kept.")) clear();
             }}>Clear all</button>
         </div>
       </div>
@@ -126,8 +140,9 @@ export default function QualityPanel() {
         </div>
         <small>Routes show the selected interface or policy. Times cover successful proxy setup,
           including retries, not client TLS or page loads. DNS includes cache hits. Transfer rates use
-          total bytes divided by summed closed-session time, including idle time. Samples stay in memory.</small>
+          total bytes divided by summed closed-session time, including idle time. Hourly setup statistics
+          are saved locally in Route history.</small>
       </div>
-    </section>
+    </>
   );
 }

@@ -65,6 +65,7 @@ export type DetectResponse = {
 
 export type SystemProxyResponse = {
   proxy?: string;
+  self?: boolean;
 };
 
 export type ToastData = {

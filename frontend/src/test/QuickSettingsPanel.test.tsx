@@ -82,6 +82,13 @@ describe("QuickSettingsPanel", () => {
     expect(screen.getByText(/not detected/i)).toBeInTheDocument();
   });
 
+  it("explains why the system proxy cannot be used as its own upstream", () => {
+    render(<QuickSettingsPanel {...baseProps} systemProxySelf />);
+    expect(
+      screen.getByRole("checkbox", { name: /SmartProxy is the system proxy/i }),
+    ).toBeDisabled();
+  });
+
   it("disables proxy toggle when no system proxy is detected", () => {
     render(<QuickSettingsPanel {...baseProps} detectedSystemProxy="" />);
     expect(

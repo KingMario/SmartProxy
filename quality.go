@@ -27,6 +27,7 @@ type qualityKey struct {
 
 // One trace per logical dial. Retries add time, never extra outcomes.
 type dialTrace struct {
+	epoch    *networkEpoch
 	route    string
 	dns, tcp time.Duration
 	hasDNS   bool
@@ -71,6 +72,7 @@ type qualitySample struct {
 
 // Bounded across all destinations. No credentials, paths, raw errors or payloads.
 type qualityLog struct {
+	history *routeHistory
 	mu      sync.Mutex
 	samples []qualitySample
 	next    int
@@ -86,7 +88,11 @@ func qualityTarget(target string) string {
 			return "Unknown"
 		}
 	}
-	return net.JoinHostPort(strings.ToLower(strings.TrimSuffix(host, ".")), port)
+	host = strings.ToLower(strings.TrimRight(host, "."))
+	if host == "" || len(host) > 255 {
+		return "Unknown"
+	}
+	return net.JoinHostPort(host, port)
 }
 
 func (q *qualityLog) record(start time.Time, key qualityKey, d dialTrace, conn net.Conn, err error) *transferMeter {
@@ -111,6 +117,7 @@ func (q *qualityLog) record(start time.Time, key qualityKey, d dialTrace, conn n
 		s.meter = &transferMeter{started: now}
 	}
 	q.add(s)
+	q.history.learn(d.epoch, s)
 	return s.meter
 }
 

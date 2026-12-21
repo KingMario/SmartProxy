@@ -31,7 +31,7 @@ func TestConfigAPIPreservesDNSForOldClientsAndRejectsInvalidDNS(t *testing.T) {
 	if len(p.Config.HTTPProxyDNS) != 1 || p.Config.HTTPProxyDNS[0] != "114.114.114.114" {
 		t.Fatal("legacy save lost fixed-interface DNS")
 	}
-	for _, body := range []string{`{invalid`, `{"port":1082,"defaultDNS":"http://resolver.test"}`, `{"port":17891}`, `{"port":1082,"httpProxyDNS":["resolver.test"]}`} {
+	for _, body := range []string{`{invalid`, `{"port":1082,"gfwProxy":"http://localhost:17890/"}`, `{"port":1082,"defaultDNS":"http://resolver.test"}`, `{"port":17891}`, `{"port":1082,"httpProxyDNS":["resolver.test"]}`} {
 		if code := post(body); code != http.StatusBadRequest {
 			t.Fatalf("invalid save: HTTP %d", code)
 		}

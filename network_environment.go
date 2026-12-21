@@ -1,0 +1,102 @@
+package main
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"log"
+	"sort"
+	"sync"
+	"time"
+)
+
+// Hash stable network attributes, not inspection order, transient counters or
+// process IDs. A change of resolver or upstream can also change the path.
+func networkID(parts []string, cfg Config) string {
+	if len(parts) == 0 {
+		return ""
+	}
+	parts = append([]string(nil), parts...)
+	sort.Strings(parts)
+	h := sha256.New()
+	enc := json.NewEncoder(h)
+	enc.Encode(parts)
+	enc.Encode([]string{cfg.DefaultDNS, cfg.CompanyDNS, cfg.GFWDNS, cfg.GFWProxy})
+	for _, ips := range [][]string{cfg.DefaultDNSBootstrap, cfg.CompanyDNSBootstrap, cfg.GFWDNSBootstrap, cfg.HTTPProxyDNS} {
+		enc.Encode(append([]string{}, ips...))
+	}
+	return hex.EncodeToString(h.Sum(nil)[:8])
+}
+
+func (h *routeHistory) invalidate() {
+	if h == nil {
+		return
+	}
+	// Use a distinct invalid epoch even during a second, overlapping change.
+	h.current.Store(&networkEpoch{})
+	select {
+	case h.changes <- struct{}{}:
+	default:
+	}
+}
+
+func (p *ProxyServer) refreshEnvironment() {
+	h := p.quality.history
+	before := h.current.Load()
+	parts, err := networkAttributes()
+	if err != nil || len(parts) == 0 {
+		h.current.CompareAndSwap(before, nil)
+		return
+	}
+	p.mu.RLock()
+	id := networkID(parts, p.Config)
+	p.mu.RUnlock()
+	if before != nil && before.id == id {
+		return
+	}
+	// An intervening notification invalidates this snapshot and schedules another.
+	h.current.CompareAndSwap(before, &networkEpoch{id: id})
+}
+
+func (p *ProxyServer) startRouteHistory(path string) func() {
+	h := newRouteHistory(path)
+	if err := h.load(time.Now()); err != nil {
+		h.unreadable = true
+		h.warning = "Saved history could not be read. Using memory only. Clear history to reset the file."
+		log.Printf("Route history: %v", err)
+	}
+	p.quality.history = h
+	p.refreshEnvironment()
+	stop, done := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		save := time.NewTicker(30 * time.Second)
+		check := time.NewTicker(time.Minute)
+		debounce := time.NewTimer(time.Hour)
+		debounce.Stop()
+		defer save.Stop()
+		defer check.Stop()
+		defer debounce.Stop()
+		for {
+			select {
+			case <-h.changes:
+				debounce.Reset(300 * time.Millisecond)
+			case <-debounce.C:
+				p.refreshEnvironment()
+			case <-check.C:
+				p.refreshEnvironment()
+			case <-save.C:
+				if err := h.flush(time.Now()); err != nil {
+					log.Printf("Route history: %v", err)
+				}
+			case <-stop:
+				h.current.Store(nil)
+				if err := h.flush(time.Now()); err != nil {
+					log.Printf("Route history: %v", err)
+				}
+				return
+			}
+		}
+	}()
+	return sync.OnceFunc(func() { close(stop); <-done })
+}

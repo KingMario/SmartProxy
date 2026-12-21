@@ -12,8 +12,12 @@ import (
 )
 
 func (p *ProxyServer) dialViaProxy(proxyAddr, targetAddr string, trace *dialTrace) (net.Conn, error) {
-	proxyAddr = strings.TrimPrefix(proxyAddr, "http://")
+	proxyAddr = proxyAddress(proxyAddr)
 	trace.route = "Upstream"
+	if p.proxyPorts().self(proxyAddr) {
+		trace.stage = "Loop"
+		return nil, errProxyLoop
+	}
 	done := trace.startTCP()
 	conn, err := net.DialTimeout("tcp", proxyAddr, 10*time.Second)
 	done()
@@ -21,8 +25,16 @@ func (p *ProxyServer) dialViaProxy(proxyAddr, targetAddr string, trace *dialTrac
 		return nil, err
 	}
 
+	if err := p.rejectLoop(conn); err != nil {
+		trace.stage = "Loop"
+		return nil, err
+	}
 	trace.stage = "Upstream"
-	fmt.Fprintf(conn, "CONNECT %s HTTP/1.1\r\nHost: %s\r\n\r\n", targetAddr, targetAddr)
+	conn.SetDeadline(time.Now().Add(10 * time.Second))
+	if _, err := fmt.Fprintf(conn, "CONNECT %s HTTP/1.1\r\nHost: %s\r\nVia: %s\r\n\r\n", targetAddr, targetAddr, proxyVia); err != nil {
+		conn.Close()
+		return nil, err
+	}
 
 	br := bufio.NewReader(conn)
 	resp, err := http.ReadResponse(br, &http.Request{Method: "CONNECT"})
@@ -35,6 +47,7 @@ func (p *ProxyServer) dialViaProxy(proxyAddr, targetAddr string, trace *dialTrac
 		return nil, fmt.Errorf("proxy returned status %d", resp.StatusCode)
 	}
 
+	conn.SetDeadline(time.Time{})
 	return conn, nil
 }
 

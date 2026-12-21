@@ -57,4 +57,30 @@ describe("Network quality", () => {
       method: "DELETE", headers: { "X-SmartProxy-Observe": "1" },
     }));
   });
+
+  it("isolates route history by network, filters stale data and clears separately", async () => {
+    const history = {
+      current: "0123456789abcdef", environments: ["0123456789abcdef", "fedcba9876543210"],
+      saved: new Date().toISOString(),
+      rows: [{ ...success, setupNs: 144000000, dnsNs: 60000000, tcpNs: 84000000, stale: true }],
+    };
+    read.mockResolvedValueOnce([]).mockResolvedValueOnce(history);
+    render(<QualityPanel />);
+    fireEvent.click(screen.getByRole("button", { name: "Route history" }));
+    expect(await screen.findByText("Stale")).toBeVisible();
+    expect(screen.getByText("48 ms")).toBeVisible();
+    fireEvent.click(screen.getByLabelText(/Seen in the last/));
+    expect(screen.queryByText("Stale")).toBeNull();
+    read.mockResolvedValueOnce({ ...history, rows: [{ ...history.rows[0], target: "other.test:443", stale: false }] });
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "fedcba9876543210" } });
+    expect(await screen.findByText("other.test:443")).toBeVisible();
+    expect(read).toHaveBeenLastCalledWith("/api/route-history?environment=fedcba9876543210",
+      expect.objectContaining({ method: "GET" }));
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    read.mockResolvedValueOnce({ ...history, environments: [], rows: [] });
+    fireEvent.click(screen.getByText("Clear history"));
+    expect(await screen.findByText(/No matching history/)).toBeVisible();
+    expect(read).toHaveBeenLastCalledWith("/api/route-history?environment=fedcba9876543210",
+      expect.objectContaining({ method: "DELETE" }));
+  });
 });

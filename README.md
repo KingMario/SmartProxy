@@ -62,6 +62,34 @@ group for failure stages, timing and transfer details.
   in-memory buffer is cleared by **Clear all** or process exit. **Pause**
   stops refreshing the display only. No active probing or route changes occur.
 
+### Route history
+
+Open **Network Quality → Route history** to see longer-term observations.
+The default selection follows the current network. Choose another saved
+network to inspect it separately. Groups are keyed by network fingerprint,
+host and port, proxy entry, rule and selected route. An attempt within the
+last 24 hours makes a group recent. Means include all retained successful
+setups, even when the last attempt failed. No recommendation or automatic
+switching is applied.
+
+* Network identification uses the active IPv4 interfaces, addresses, gateway
+  and resolver information, plus configured proxy and DNS settings. Only a
+  digest identifies the environment. A DHCP change can create a new group,
+  and two networks with identical visible attributes can share one.
+  Interface notifications trigger a refresh, with a one-minute periodic
+  check. Learning pauses while the environment is unknown.
+* Local **route-history.json** in the SmartProxy user directory stores
+  plaintext destination names and ports, route labels, hourly counts,
+  timing totals and last-attempt times. A custom config uses
+  `<config path>.route-history.json`. Keep this file private. No payloads,
+  URL paths, source IPs or raw error messages are saved in this file.
+* Changed data is written every 30 seconds and at normal exit. An abrupt
+  exit can lose the last batch. The oldest hourly buckets are removed
+  after at most seven days or when the 4,096-bucket limit is reached.
+  An unreadable file is left intact, with a warning in the history view.
+  **Clear history** deletes the saved file and all networks' hourly
+  records. New traffic starts learning again. Live samples are independent.
+
 ## 🛠 Installation & Build
 
 ### Prerequisites
@@ -167,6 +195,7 @@ Installer script location:
     *   DoH resolves IPv4 addresses, matching the current interface address selection. Results are cached up to their DNS TTL (at most five minutes), separately for each interface address, endpoint, and bootstrap configuration. Saving settings or receiving a network change clears the cache. A failed configured DNS query reports an error without silently using another route's DNS.
 
 6.  **Choose an HTTP proxy entry point**:
+    *   SmartProxy can be the system HTTP proxy. It excludes its own HTTP and SOCKS5 endpoints from upstream selection and blocks connections back to these listeners, including resolved local aliases. An indirect CONNECT loop is detected when the intermediate proxy preserves the Via header.
     *   **17890 — Routing HTTP proxy**, shown under General Settings, follows the same Default, GFW, Company, bypass, and upstream proxy rules as SOCKS5.
     *   **17891 — Fixed-interface HTTP proxy** uses the interface selected in its own panel (`httpProxyIface`), for both HTTP and HTTPS CONNECT. Domain rules, the GFW upstream proxy, route-specific DoH settings, and VPN local-redirect compatibility are not used. New requests use the current saved interface; existing tunnels keep their connection.
     *   For local access to Feishu or JD Reading, select your Ethernet or Wi-Fi interface and point that app's HTTP proxy to `127.0.0.1:17891`. DNS server IPs default to the selected adapter's Windows configuration or its scoped macOS resolver. Optional `httpProxyDNS` is an array of explicit IPv4 DNS server addresses. DNS uses that adapter's source IPv4 address and socket binding, trying TCP first and UDP as a fallback against the same server. There is no fallback to the system resolver, another interface, or public DNS servers. Missing DNS settings or an unavailable interface produce HTTP 502 errors and logs.

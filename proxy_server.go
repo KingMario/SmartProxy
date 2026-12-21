@@ -60,8 +60,9 @@ func (p *ProxyServer) Start() error {
 		return fmt.Errorf("server already running")
 	}
 
-	if systemProxy == "" && p.Config.GFWProxy != "" {
+	if p.Config.GFWProxy != "" && (systemProxy == "" || (proxyPorts{configured: p.Config.Port}).self(proxyAddress(p.Config.GFWProxy))) {
 		p.Config.GFWProxy = ""
+		p.quality.history.invalidate()
 		ignoredConfiguredGFWProxy = true
 	}
 
@@ -75,7 +76,7 @@ func (p *ProxyServer) Start() error {
 	p.mu.Unlock()
 
 	if ignoredConfiguredGFWProxy {
-		p.addLog("Ignored configured GFW upstream proxy because no global proxy was detected")
+		p.addLog("Ignored configured GFW upstream proxy because the system proxy is unavailable or the upstream points to SmartProxy")
 	}
 
 	if p.onStatusChange != nil {

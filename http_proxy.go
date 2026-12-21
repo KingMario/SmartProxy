@@ -85,6 +85,10 @@ func (p *ProxyServer) handleHTTPConnectionWithDial(client net.Conn, dial httpPro
 	}
 
 	if req.Method == http.MethodConnect {
+		if isReturningConnect(req) {
+			client.Write([]byte("HTTP/1.1 508 Loop Detected\r\nConnection: close\r\n\r\n"))
+			return
+		}
 		host := req.Host
 		if host != "" && !strings.Contains(host, ":") {
 			host = net.JoinHostPort(host, "443")

@@ -92,6 +92,8 @@ func TestQualitySOCKSRetry(t *testing.T) {
 		return a
 	})
 	p := &ProxyServer{Config: Config{DefaultDNS: dns.URL}}
+	p.quality.history = testHistory(t)
+	p.quality.history.current.Store(&networkEpoch{"0123456789abcdef"})
 	p.dns = newRoutedDNSResolver()
 	p.dns.newClient = func(string, []string, interfaceInfo) *http.Client { return dns.Client() }
 	ln, err := net.Listen("tcp4", "127.0.0.1:0")
@@ -127,8 +129,13 @@ func TestQualitySOCKSRetry(t *testing.T) {
 		t.Fatal(rows)
 	}
 	r := rows[0]
-	if r.Entry != "SOCKS5" || r.Target != "retry.test:"+port || r.Attempts != 1 || r.Success != 1 || r.DNSCount != 1 || r.TCPMs <= 0 || r.Completed != 1 || r.Uploaded == 0 || r.Downloaded == 0 {
+	// Loopback TCP can finish within one clock tick on Windows.
+	if r.Entry != "SOCKS5" || r.Target != "retry.test:"+port || r.Attempts != 1 || r.Success != 1 || r.DNSCount != 1 || r.TCPMs < 0 || r.TCPMs > r.MeanMs || r.Completed != 1 || r.Uploaded == 0 || r.Downloaded == 0 {
 		t.Fatal(r)
+	}
+	history := p.quality.history.view(time.Now(), "")
+	if len(history.Rows) != 1 || history.Rows[0].Attempts != 1 || history.Rows[0].Target != r.Target || history.Rows[0].DNSCount != 1 {
+		t.Fatalf("unexpected multi-address history: %+v", history)
 	}
 }
 

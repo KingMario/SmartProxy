@@ -78,6 +78,12 @@ func main() {
 		log.Printf("Failed to load config: %v", err)
 	}
 
+	historyPath := filepath.Join(configDir, "route-history.json")
+	if *configPath != defaultConfigPath {
+		historyPath = *configPath + ".route-history.json"
+	}
+	stopHistory := p.startRouteHistory(historyPath)
+	defer stopHistory()
 	stopInterfaceMonitor := p.startInterfaceMonitor()
 	defer stopInterfaceMonitor()
 
@@ -165,6 +171,8 @@ func main() {
 		}()
 	}, func() {
 		p.Stop()
+		stopInterfaceMonitor()
+		stopHistory()
 		releaseLock()
 	})
 }

@@ -2,7 +2,12 @@ import { useEffect, useRef, useState } from "react";
 import { fetchJson } from "../utils";
 
 export function useSnapshot<T>(url: string) {
-  const [rows, setRows] = useState<T[]>([]);
+  const { data, ...controls } = useSnapshotData<T[]>(url);
+  return { rows: data ?? [], ...controls };
+}
+
+export function useSnapshotData<T>(url: string) {
+  const [snapshot, setSnapshot] = useState<{ url: string; data: T }>();
   const [updated, setUpdated] = useState("");
   const [error, setError] = useState("");
   const [paused, setPaused] = useState(false);
@@ -23,13 +28,13 @@ export function useSnapshot<T>(url: string) {
       const controller = new AbortController();
       request = controller;
       try {
-        const data = await fetchJson<T[]>(url, {
+        const data = await fetchJson<T>(url, {
           method: clear ? "DELETE" : "GET",
           signal: controller.signal,
           headers: { "X-SmartProxy-Observe": "1" },
         });
         if (controller.signal.aborted) return;
-        setRows(data);
+        setSnapshot({ url, data });
         setUpdated(new Date().toLocaleTimeString());
         setError("");
       } catch {
@@ -54,5 +59,6 @@ export function useSnapshot<T>(url: string) {
     };
   }, [paused, url]);
 
-  return { rows, updated, error, paused, setPaused, refresh: () => refresh.current(), clear: () => refresh.current(true) };
+  const data = snapshot?.url === url ? snapshot.data : undefined;
+  return { data, updated, error, paused, setPaused, refresh: () => refresh.current(), clear: () => refresh.current(true) };
 }

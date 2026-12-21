@@ -49,11 +49,11 @@ function App() {
     null,
   );
   const [useDetectedSystemProxy, setUseDetectedSystemProxy] = useState(false);
-  const [systemProxyHint, setSystemProxyHint] = useState("");
+  const [systemProxyHint, setSystemProxyHint] = useState<SystemProxyResponse>({});
   const [toast, setToast] = useState<ToastState>(null);
   const keydownHandlerRef = useRef<((e: KeyboardEvent) => void) | null>(null);
 
-  const detectedSystemProxy = systemProxyHint.trim();
+  const detectedSystemProxy = (systemProxyHint.proxy ?? "").trim();
   const effectiveGfwProxy =
     useDetectedSystemProxy && detectedSystemProxy ? detectedSystemProxy : "";
   const gfwProxyActive = effectiveGfwProxy.trim().length > 0;
@@ -107,7 +107,7 @@ function App() {
         const formState = createFormState(config);
         setInterfaces(loadedInterfaces);
         setForm(formState);
-        setSystemProxyHint(systemProxy.proxy ?? "");
+        setSystemProxyHint(systemProxy);
         setUseDetectedSystemProxy(
           Boolean(
             systemProxy.proxy &&
@@ -191,7 +191,7 @@ function App() {
       }));
 
       const nextProxy = (systemProxy.proxy ?? "").trim();
-      setSystemProxyHint(nextProxy);
+      setSystemProxyHint(systemProxy);
       setUseDetectedSystemProxy((currentValue) =>
         nextProxy ? currentValue : false,
       );
@@ -361,6 +361,7 @@ function App() {
                       autoStart={form.autoStart}
                       autoUpdateGFWList={form.autoUpdateGfwList}
                       detectedSystemProxy={detectedSystemProxy}
+                      systemProxySelf={systemProxyHint.self}
                       isRefreshingSystemProxy={isRefreshingSystemProxy}
                       onAutoStartChange={(value) => setField("autoStart", value)}
                       onAutoUpdateGFWListChange={(value) =>

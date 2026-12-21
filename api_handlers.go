@@ -25,6 +25,7 @@ func gfwListUpdateHandler(p *ProxyServer) http.HandlerFunc {
 func setupAPIHandlers(p *ProxyServer) {
 	http.HandleFunc("/api/connections", p.handleConnections)
 	http.HandleFunc("/api/quality", p.handleQuality)
+	http.HandleFunc("/api/route-history", p.handleHistory)
 	http.HandleFunc("/api/interfaces", func(w http.ResponseWriter, r *http.Request) {
 		ifaces, _ := net.Interfaces()
 		var list []map[string]interface{}
@@ -60,8 +61,13 @@ func setupAPIHandlers(p *ProxyServer) {
 				http.Error(w, err.Error(), http.StatusBadRequest)
 				return
 			}
+			if p.proxyPorts().self(proxyAddress(cfg.GFWProxy)) {
+				http.Error(w, errProxyLoop.Error(), http.StatusBadRequest)
+				return
+			}
 			p.mu.Lock()
 			p.Config = cfg
+			p.quality.history.invalidate()
 			p.mu.Unlock()
 			p.resetDNS()
 			if err := p.saveConfig(); err != nil {
@@ -133,7 +139,7 @@ func setupAPIHandlers(p *ProxyServer) {
 	})
 
 	http.HandleFunc("/api/detect-system-proxy", func(w http.ResponseWriter, r *http.Request) {
-		json.NewEncoder(w).Encode(map[string]string{"proxy": detectSystemProxy()})
+		json.NewEncoder(w).Encode(p.systemProxyInfo(detectSystemProxy()))
 	})
 
 	http.HandleFunc("/api/gfwlist/update", gfwListUpdateHandler(p))

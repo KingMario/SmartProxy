@@ -32,10 +32,13 @@ func tcpPair(local, remote net.Addr) (socketPair, bool) {
 func (p *ProxyServer) proxyDial(client net.Conn, entry string) httpProxyDial {
 	return func(host, target string) (net.Conn, *transferMeter, error) {
 		start := time.Now()
-		var trace dialTrace
+		trace := dialTrace{epoch: p.quality.history.epoch()}
 		var remote net.Conn
 		var err error
 		rule := "Fixed"
+		if p.proxyPorts().self(target) {
+			return nil, nil, errProxyLoop
+		}
 		if entry == "Fixed HTTP" {
 			remote, err = p.dialDirectHTTP(host, target, &trace)
 		} else {
@@ -45,6 +48,12 @@ func (p *ProxyServer) proxyDial(client net.Conn, entry string) httpProxyDial {
 				rule += " via upstream"
 			}
 			remote, err = p.dialRoute(host, target, route, &trace)
+		}
+		if err == nil {
+			err = p.rejectLoop(remote)
+		}
+		if err == errProxyLoop {
+			return nil, nil, err
 		}
 		if usesSystemRoute(host) {
 			rule = "Private IP · system"

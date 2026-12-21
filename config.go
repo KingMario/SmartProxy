@@ -54,6 +54,10 @@ func (p *ProxyServer) loadConfig() error {
 	if err := validateDNSConfig(cfg); err != nil {
 		return fmt.Errorf("invalid DNS configuration: %w", err)
 	}
+	if (proxyPorts{configured: cfg.Port}).self(proxyAddress(cfg.GFWProxy)) {
+		p.addLog("Ignored SmartProxy's own listener as GFW upstream")
+		cfg.GFWProxy = ""
+	}
 	if err := validateHTTPProxyConfig(cfg); err != nil {
 		return err
 	}
@@ -62,6 +66,9 @@ func (p *ProxyServer) loadConfig() error {
 }
 
 func validateHTTPProxyConfig(cfg Config) error {
+	if (proxyPorts{configured: cfg.Port}).self(proxyAddress(cfg.GFWProxy)) {
+		return errProxyLoop
+	}
 	if cfg.Port == httpProxyPortConst || cfg.Port == directHTTPProxyPortConst {
 		return fmt.Errorf("SOCKS5 port must differ from HTTP ports 17890 and 17891")
 	}
