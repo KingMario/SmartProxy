@@ -192,7 +192,9 @@ func TestInterfaceDNSBindsUDPAndTCPAndDoesNotFallback(t *testing.T) {
 	defer udp.Close()
 	defer tcp.Close()
 	var udpQueries, tcpQueries atomic.Int32
-	var stallTCP atomic.Bool
+	// Each winner waits until the server has received both queries.
+	udpSeen := make(chan struct{}, 1)
+	tcpSeen := make(chan struct{}, 1)
 	closed := make(chan error, 1)
 	go func() {
 		for {
@@ -203,8 +205,22 @@ func TestInterfaceDNSBindsUDPAndTCPAndDoesNotFallback(t *testing.T) {
 			}
 			udpQueries.Add(1)
 			var query dnsmessage.Message
-			if query.Unpack(buffer[:n]) != nil {
+			if query.Unpack(buffer[:n]) != nil || len(query.Questions) != 1 {
 				continue
+			}
+			switch query.Questions[0].Name.String() {
+			case "fixed-interface.invalid.":
+				select {
+				case udpSeen <- struct{}{}:
+				default:
+				}
+				continue
+			case "slow-tcp.invalid.":
+				select {
+				case <-tcpSeen:
+				case <-time.After(time.Second):
+					return
+				}
 			}
 			response := testDNSAnswer(&query, [4]byte{192, 0, 2, 25}, 30)
 			wire, _ := response.Pack()
@@ -229,10 +245,21 @@ func TestInterfaceDNSBindsUDPAndTCPAndDoesNotFallback(t *testing.T) {
 					return
 				}
 				var query dnsmessage.Message
-				if query.Unpack(wire) != nil {
+				if query.Unpack(wire) != nil || len(query.Questions) != 1 {
 					return
 				}
-				if stallTCP.Load() {
+				switch query.Questions[0].Name.String() {
+				case "fixed-interface.invalid.":
+					select {
+					case <-udpSeen:
+					case <-time.After(time.Second):
+						return
+					}
+				case "slow-tcp.invalid.":
+					select {
+					case tcpSeen <- struct{}{}:
+					default:
+					}
 					conn.SetReadDeadline(time.Now().Add(2 * time.Second))
 					_, err := conn.Read(size[:])
 					select {
@@ -241,37 +268,39 @@ func TestInterfaceDNSBindsUDPAndTCPAndDoesNotFallback(t *testing.T) {
 					}
 					return
 				}
-				answer := testDNSAnswer(&query, [4]byte{192, 0, 2, 25}, 30)
+				answer := testDNSAnswer(&query, [4]byte{192, 0, 2, 26}, 30)
 				wire, _ = answer.Pack()
 				binary.BigEndian.PutUint16(size[:], uint16(len(wire)))
 				conn.Write(append(size[:], wire...))
 			}()
 		}
 	}()
-	ips, err := lookupInterfaceDNS(context.Background(), "fixed-interface.invalid", info, []string{udp.LocalAddr().String()})
-	if err != nil || !reflect.DeepEqual(ips, []string{"192.0.2.25"}) {
+	// The local server only answers TCP once UDP arrives within this budget.
+	fast, stop := context.WithTimeout(context.Background(), 120*time.Millisecond)
+	defer stop()
+	ips, err := lookupInterfaceDNS(fast, "fixed-interface.invalid", info, []string{udp.LocalAddr().String()})
+	if err != nil || !reflect.DeepEqual(ips, []string{"192.0.2.26"}) {
 		t.Fatalf("DNS result %v %v", ips, err)
 	}
-	if udpQueries.Load() != 0 || tcpQueries.Load() == 0 {
-		t.Fatal("expected fast TCP to complete without UDP")
+	if udpQueries.Load() == 0 || tcpQueries.Load() == 0 {
+		t.Fatal("expected both transports to query the same server")
 	}
 	if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
 		invalid := info
 		invalid.index = 1 << 30
-		before := tcpQueries.Load()
+		before, beforeUDP := tcpQueries.Load(), udpQueries.Load()
 		if _, err := lookupInterfaceDNS(context.Background(), "unbound.invalid", invalid, []string{udp.LocalAddr().String()}); err == nil {
 			t.Fatal("DNS succeeded with a nonexistent interface")
 		}
-		if tcpQueries.Load() != before || udpQueries.Load() != 0 {
+		if tcpQueries.Load() != before || udpQueries.Load() != beforeUDP {
 			t.Fatal("DNS reached the server despite a failed interface binding")
 		}
 	}
-	stallTCP.Store(true)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	ips, err = lookupInterfaceDNS(ctx, "slow-tcp.invalid", info, []string{udp.LocalAddr().String()})
-	if err != nil || !reflect.DeepEqual(ips, []string{"192.0.2.25"}) || udpQueries.Load() == 0 {
-		t.Fatalf("slow TCP did not trigger a timely UDP answer: %v %v", ips, err)
+	if err != nil || !reflect.DeepEqual(ips, []string{"192.0.2.25"}) {
+		t.Fatalf("expected UDP to win while TCP was pending: %v %v", ips, err)
 	}
 	select {
 	case err := <-closed:
@@ -287,7 +316,7 @@ func TestInterfaceDNSBindsUDPAndTCPAndDoesNotFallback(t *testing.T) {
 		t.Fatal(err)
 	}
 	if udpQueries.Load() == beforeUDP {
-		t.Fatal("DNS did not retry UDP on TCP refusal")
+		t.Fatal("expected UDP to succeed despite TCP refusal")
 	}
 	if _, err := lookupInterfaceDNS(context.Background(), "www.google.com", info, nil); err == nil {
 		t.Fatal("missing DNS fell back to global resolver")

@@ -118,8 +118,8 @@ func lookupInterfaceDNS(ctx context.Context, host string, info interfaceInfo, se
 	return nil, fmt.Errorf("interface DNS query failed: %w", errors.Join(failures...))
 }
 
-// Prefer TCP on VPN hosts. A slow TCP response must not delay a usable UDP
-// answer from the same interface and server for the full query timeout.
+// Race both transports on one interface and server. Cancel the other lookup
+// only after receiving a usable IPv4 answer or reaching the shared deadline.
 func lookupInterfaceServer(parent context.Context, host string, info interfaceInfo, server string) ([]string, error) {
 	ctx, cancel := context.WithTimeout(parent, 3*time.Second)
 	defer cancel()
@@ -152,15 +152,12 @@ func lookupInterfaceServer(parent context.Context, host string, info interfaceIn
 	}
 
 	go query(true)
-	timer := time.NewTimer(150 * time.Millisecond)
-	defer timer.Stop()
-	delay := timer.C
+	go query(false)
 	var failures []error
 	for len(failures) < 2 {
 		select {
 		case <-ctx.Done():
 			return nil, ctx.Err()
-		case <-delay:
 		case r := <-results:
 			if r.err == nil && len(r.ips) > 0 {
 				ips := make([]string, len(r.ips))
@@ -173,10 +170,6 @@ func lookupInterfaceServer(parent context.Context, host string, info interfaceIn
 				r.err = fmt.Errorf("no IPv4 answer")
 			}
 			failures = append(failures, r.err)
-		}
-		if delay != nil {
-			delay = nil
-			go query(false)
 		}
 	}
 	return nil, errors.Join(failures...)
