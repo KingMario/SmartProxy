@@ -133,31 +133,41 @@ function App() {
   }, []);
 
   useEffect(() => {
+    const controller = new AbortController();
+    let timeoutId: number | undefined;
+
     const updateStatus = async () => {
       try {
-        const nextStatus = await fetchJson<StatusResponse>("/api/status");
-        setStatus(normalizeStatus(nextStatus));
+        const nextStatus = await fetchJson<StatusResponse>("/api/status", {
+          signal: controller.signal,
+        });
+        if (!controller.signal.aborted) {
+          setStatus(normalizeStatus(nextStatus));
+        }
       } catch (error) {
-        setToast(
-          (currentToast) =>
-            currentToast ?? {
-              kind: "error",
-              message:
-                error instanceof Error
-                  ? error.message
-                  : "Failed to refresh status.",
-            },
-        );
+        if (!controller.signal.aborted) {
+          setToast(
+            (currentToast) =>
+              currentToast ?? {
+                kind: "error",
+                message:
+                  error instanceof Error
+                    ? error.message
+                    : "Failed to refresh status.",
+              },
+          );
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          timeoutId = window.setTimeout(() => void updateStatus(), 1000);
+        }
       }
     };
 
     void updateStatus();
-    const intervalId = window.setInterval(() => {
-      void updateStatus();
-    }, 1000);
-
     return () => {
-      window.clearInterval(intervalId);
+      controller.abort();
+      window.clearTimeout(timeoutId);
     };
   }, []);
 

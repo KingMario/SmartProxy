@@ -73,6 +73,43 @@ describe("App", () => {
 
   // ── Initial render ────────────────────────────────────────────────────────
 
+  it("waits for a status request to settle before polling again and aborts on unmount", async () => {
+    vi.useFakeTimers();
+    let rejectFirst!: (error: Error) => void;
+    const first = new Promise<never>((_, reject) => { rejectFirst = reject; });
+    let resolveSecond!: (status: unknown) => void;
+    const second = new Promise<unknown>((resolve) => { resolveSecond = resolve; });
+    const poll = vi.fn()
+      .mockReturnValueOnce(first)
+      .mockReturnValueOnce(second);
+    const fetch = mockFetchJson.getMockImplementation() as typeof fetchJson;
+    mockFetchJson.mockImplementation((url, init) =>
+      url === "/api/status" ? poll(init) : fetch(url, init),
+    );
+    const { unmount } = render(<App />);
+    try {
+      await act(() => vi.advanceTimersByTimeAsync(3000));
+      expect(poll).toHaveBeenCalledTimes(1);
+
+      await act(async () => rejectFirst(new Error("Temporary status failure")));
+      await act(() => vi.advanceTimersByTimeAsync(999));
+      expect(poll).toHaveBeenCalledTimes(1);
+      await act(() => vi.advanceTimersByTimeAsync(1));
+      expect(poll).toHaveBeenCalledTimes(2);
+
+      const { signal } = poll.mock.calls[1][0] as { signal: AbortSignal };
+      expect(signal.aborted).toBe(false);
+      unmount();
+      expect(signal.aborted).toBe(true);
+      await act(async () => resolveSecond({ running: false, logs: [], port: 1080 }));
+      await act(() => vi.advanceTimersByTimeAsync(3000));
+      expect(poll).toHaveBeenCalledTimes(2);
+    } finally {
+      unmount();
+      vi.useRealTimers();
+    }
+  });
+
   it("shows stopped status on initial render", async () => {
     await renderApp();
     expect(screen.getByText(/○ Stopped/)).toBeInTheDocument();
