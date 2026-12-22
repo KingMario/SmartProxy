@@ -14,11 +14,11 @@ const connectionMonitorSupported = true
 var getExtendedTCPTable = windows.NewLazySystemDLL("iphlpapi.dll").NewProc("GetExtendedTcpTable")
 
 func (p *ProxyServer) connectionSnapshot() ([]observedConnection, error) {
-	const tcpTableOwnerPIDConnections = 4
+	const tcpTableOwnerPIDAll = 5 // include listeners to identify the client of a local pair
 	size := uint32(16384)
 	for attempt := 0; attempt < 4; attempt++ {
 		buf := make([]byte, size)
-		status, _, _ := getExtendedTCPTable.Call(uintptr(unsafe.Pointer(&buf[0])), uintptr(unsafe.Pointer(&size)), 0, windows.AF_INET, tcpTableOwnerPIDConnections, 0)
+		status, _, _ := getExtendedTCPTable.Call(uintptr(unsafe.Pointer(&buf[0])), uintptr(unsafe.Pointer(&size)), 0, windows.AF_INET, tcpTableOwnerPIDAll, 0)
 		if windows.Errno(status) == windows.ERROR_INSUFFICIENT_BUFFER {
 			continue
 		}
@@ -75,16 +75,37 @@ func parseOwnerTable(buf []byte) ([]tcpOwner, error) {
 		return nil, fmt.Errorf("truncated TCP table")
 	}
 	n := int(binary.LittleEndian.Uint32(buf))
+	type listener struct {
+		pid  uint32
+		addr netip.AddrPort
+	}
+	listeners := map[listener]bool{}
 	rows := make([]tcpOwner, 0, n)
 	endpoint := func(b []byte) netip.AddrPort {
 		return netip.AddrPortFrom(netip.AddrFrom4([4]byte(b[:4])), binary.BigEndian.Uint16(b[4:6]))
 	}
 	for i := 0; i < n; i++ {
 		b := buf[4+i*rowSize:]
-		if binary.LittleEndian.Uint32(b) != 5 {
+		pid := binary.LittleEndian.Uint32(b[20:])
+		state := binary.LittleEndian.Uint32(b)
+		if state == 2 { // MIB_TCP_STATE_LISTEN
+			listeners[listener{pid, endpoint(b[4:])}] = true
+		}
+		if state != 5 {
 			continue
 		} // MIB_TCP_STATE_ESTAB
-		rows = append(rows, tcpOwner{socketPair{endpoint(b[4:]), endpoint(b[12:])}, binary.LittleEndian.Uint32(b[20:])})
+		rows = append(rows, tcpOwner{socketPair{endpoint(b[4:]), endpoint(b[12:])}, pid})
+	}
+	// describeConnections counts the first of two mirrored sockets. Put the
+	// connecting side first regardless of the ordering of the Windows table.
+	next := 0
+	for i, r := range rows {
+		local := r.pair.local
+		if listeners[listener{r.pid, local}] || listeners[listener{r.pid, netip.AddrPortFrom(netip.IPv4Unspecified(), local.Port())}] {
+			continue
+		}
+		rows[next], rows[i] = rows[i], rows[next]
+		next++
 	}
 	return rows, nil
 }

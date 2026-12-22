@@ -26,9 +26,20 @@ func establishedRow(local, remote string) (mibTCPRow, bool) {
 	return mibTCPRow{5, ip(a), port(a), ip(b), port(b)}, true
 }
 
-// The first and third ULONG64 fields of TCP_ESTATS_DATA_ROD_v0 are
-// DataBytesOut and DataBytesIn. The full Windows structure occupies 96 bytes.
-type tcpDataStats [12]uint64
+// TCP_ESTATS_DATA_ROD_v0 from tcpestats.h. Explicit padding keeps the
+// ULONG64 offsets stable even on architectures with 4-byte Go alignment.
+type tcpDataStats struct {
+	DataBytesOut                                        uint64
+	DataSegsOut                                         uint64
+	DataBytesIn                                         uint64
+	DataSegsIn, SegsOut, SegsIn                         uint64
+	SoftErrors, SoftErrorReason, SndUna, SndNxt, SndMax uint32
+	_                                                   uint32
+	ThruBytesAcked                                      uint64
+	RcvNxt                                              uint32
+	_                                                   uint32
+	ThruBytesReceived                                   uint64
+}
 
 type tcpStatsAPI interface {
 	read(*mibTCPRow) (tcpDataStats, bool, uint32)
@@ -72,7 +83,12 @@ func collectEStats(ctx context.Context, rows []observedConnection, api tcpStatsA
 		switch status {
 		case 0:
 			if enabled {
-				r.TrafficBytes = &TrafficBytes{int64(data[0]), int64(data[2])}
+				// Raw DataBytesOut can include retries. Use delivered stream bytes.
+				if data.ThruBytesAcked > 1<<63-1 || data.ThruBytesReceived > 1<<63-1 {
+					r.TrafficIssue = "unavailable"
+					continue
+				}
+				r.TrafficBytes = &TrafficBytes{int64(data.ThruBytesAcked), int64(data.ThruBytesReceived)}
 			} else {
 				r.TrafficIssue = "unavailable"
 			}

@@ -40,7 +40,11 @@ running as administrator, it enables missing data counters on established
 IPv4 connections as the panel samples them. SmartProxy never prompts for
 elevation or disables shared counters. Collection can remain enabled until
 the connection closes. Totals may omit traffic sent before collection began.
-Windows TCP byte counts include retransmitted data and exclude TCP headers.
+Windows uses TCP EStats **ThruBytesAcked** for uploads and **ThruBytesReceived**
+for downloads. Acknowledgements can lag behind writes. Raw DataBytesOut can
+count retransmissions. Proxy counters include forwarded HTTP headers or TLS
+records and exclude the proxy negotiation. For local pairs, the Windows
+monitor uses listener ownership to prefer the connecting side in totals.
 
 With standard privileges, Windows sockets without readable counters show
 a dash and a permission notice. SmartProxy session counters remain available

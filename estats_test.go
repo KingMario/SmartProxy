@@ -7,6 +7,7 @@ import (
 )
 
 type fakeEStats struct {
+	overflow              bool
 	enabled               bool
 	reads, sets           int
 	readStatus, setStatus uint32
@@ -14,7 +15,10 @@ type fakeEStats struct {
 
 func (f *fakeEStats) read(*mibTCPRow) (tcpDataStats, bool, uint32) {
 	f.reads++
-	return tcpDataStats{1<<34 + 123, 9, 1<<35 + 456}, f.enabled, f.readStatus
+	if f.overflow {
+		return tcpDataStats{ThruBytesAcked: 1 << 63}, true, 0
+	}
+	return tcpDataStats{DataBytesOut: 1 << 35, DataBytesIn: 1 << 36, ThruBytesAcked: 1<<34 + 123, ThruBytesReceived: 1<<35 + 456}, f.enabled, f.readStatus
 }
 func (f *fakeEStats) enable(*mibTCPRow) uint32 {
 	f.sets++
@@ -26,6 +30,10 @@ func TestEStatsLayout(t *testing.T) {
 	key, ok := establishedRow("127.0.0.1:50000", "192.0.2.1:443")
 	if !ok || key != (mibTCPRow{5, 0x0100007f, 0x50c3, 0x010200c0, 0xbb01}) || unsafe.Sizeof(key) != 20 || unsafe.Sizeof(tcpDataStats{}) != 96 {
 		t.Fatalf("invalid Windows TCP row %#v", key)
+	}
+	var d tcpDataStats
+	if unsafe.Offsetof(d.DataBytesOut) != 0 || unsafe.Offsetof(d.DataBytesIn) != 16 || unsafe.Offsetof(d.ThruBytesAcked) != 72 || unsafe.Offsetof(d.ThruBytesReceived) != 88 || unsafe.Offsetof(key.remotePort) != 16 {
+		t.Fatal("invalid TCP counter offsets")
 	}
 	if _, ok := establishedRow("[::1]:80", "192.0.2.1:443"); ok {
 		t.Fatal("IPv6 accepted")
@@ -41,6 +49,7 @@ func TestEStatsAccess(t *testing.T) {
 		issue       string
 		measured    bool
 	}{
+		{"signed overflow", fakeEStats{overflow: true}, false, 1, 0, "unavailable", false},
 		{"standard enabled", fakeEStats{enabled: true}, false, 1, 0, "", true},
 		{"standard disabled", fakeEStats{}, false, 1, 0, "permission", false},
 		{"admin enabled", fakeEStats{enabled: true}, true, 1, 0, "", true},
