@@ -12,10 +12,11 @@ import (
 	"time"
 )
 
-func networkAttributes() ([]string, error) {
+func networkAttributes() ([]string, []adapterProfile, error) {
+	var profiles []adapterProfile
 	ifaces, err := net.Interfaces()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var parts []string
 	for _, i := range ifaces {
@@ -24,23 +25,28 @@ func networkAttributes() ([]string, error) {
 		}
 		addrs, err := i.Addrs()
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
+		active := false
 		for _, a := range addrs {
 			if ip, ok := a.(*net.IPNet); ok && ip.IP.To4() != nil && ip.IP.IsGlobalUnicast() {
+				active = true
 				parts = append(parts, i.Name+" ip "+a.String())
 			}
 		}
+		if active {
+			profiles = append(profiles, classifyAdapter(i.Name, "", 0))
+		}
 	}
 	if len(parts) == 0 {
-		return nil, nil
+		return nil, nil, nil
 	}
 	if runtime.GOOS == "darwin" {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
 		out, err := exec.CommandContext(ctx, "/usr/sbin/scutil", "--dns").Output()
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		for _, line := range strings.Split(string(out), "\n") {
 			field := strings.TrimSpace(line)
@@ -50,7 +56,7 @@ func networkAttributes() ([]string, error) {
 		}
 		route, err := exec.CommandContext(ctx, "/sbin/route", "-n", "get", "default").Output()
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		for _, line := range strings.Split(string(route), "\n") {
 			field := strings.TrimSpace(line)
@@ -61,5 +67,5 @@ func networkAttributes() ([]string, error) {
 	} else if data, err := os.ReadFile("/etc/resolv.conf"); err == nil {
 		parts = append(parts, string(data))
 	}
-	return parts, nil
+	return parts, profiles, nil
 }

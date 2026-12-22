@@ -132,11 +132,12 @@ func (p *ProxyServer) selectIface(host string) string {
 }
 
 type outboundRoute struct {
-	rule      string
-	iface     string
-	dns       string
-	bootstrap []string
-	upstream  string
+	alternative string
+	rule        string
+	iface       string
+	dns         string
+	bootstrap   []string
+	upstream    string
 }
 
 func matchesDomains(host string, domains []string) bool {
@@ -164,6 +165,11 @@ func (p *ProxyServer) selectRoute(host string) outboundRoute {
 	case net.ParseIP(host) != nil:
 	case p.isGFWDomainLocked(host):
 		route = outboundRoute{rule: "GFW", iface: cfg.GFWIface, dns: cfg.GFWDNS, bootstrap: cfg.GFWDNSBootstrap, upstream: cfg.GFWProxy}
+	}
+	// Only opt-in default domain traffic is eligible, even when a company
+	// interface is temporarily unconfigured.
+	if cfg.AutoAlternative != "" && route.rule == "Default" && cfg.DefaultIface != "" && cfg.AutoAlternative != cfg.DefaultIface && net.ParseIP(host) == nil && strings.Contains(host, ".") && !localHost(host) && !matchesDomains(host, cfg.CompanyDomains) {
+		route.alternative = cfg.AutoAlternative
 	}
 	route.bootstrap = append([]string(nil), route.bootstrap...)
 	return route

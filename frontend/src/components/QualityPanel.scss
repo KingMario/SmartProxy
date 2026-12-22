@@ -65,6 +65,15 @@
     grid-template-columns: 1fr 1fr;
     dd { margin: 0; text-align: right; }
   }
+  &__insights {
+    min-width: 0;
+    summary { display: flex; justify-content: space-between; text-align: left; flex-wrap: wrap; }
+    dl { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); }
+    dl > div { display: contents; }
+    h3, article { margin: 0.7rem 0; font-size: inherit; }
+    article dl, p { margin: 0.4rem 0; }
+    details[open] { padding-bottom: 0.6rem; }
+  }
   &__warning { color: #ac4300; }
   @media (prefers-color-scheme: dark) {
     &__warning { color: #ffb47a; }

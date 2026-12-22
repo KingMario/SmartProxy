@@ -88,6 +88,19 @@ const baseConfig: ConfigResponse = {
 };
 
 describe("createFormState", () => {
+  it("keeps the alternative opt-in and allows it to be cleared", () => {
+    const form = createFormState(baseConfig);
+    expect(form.autoAlternative).toBe("");
+    const saved = buildConfigPayload(
+      { ...form, autoAlternative: "Backup" },
+      "",
+    );
+    expect(createFormState(saved).autoAlternative).toBe("Backup");
+    expect(getConfigSignature(saved)).not.toBe(
+      getConfigSignature(buildConfigPayload(form, "")),
+    );
+    expect(buildConfigPayload(form, "").autoAlternative).toBe("");
+  });
   it("round-trips DNS routing settings through the editor and save payload", () => {
     const config = {
       ...baseConfig,
@@ -101,7 +114,9 @@ describe("createFormState", () => {
     const saved = buildConfigPayload(createFormState(config), config.gfwProxy);
     expect(getConfigSignature(saved)).toBe(getConfigSignature(config));
     expect(saved.defaultDNSBootstrap).toEqual(config.defaultDNSBootstrap);
-    expect(getConfigSignature({ ...saved, defaultDNS: "system" })).not.toBe(getConfigSignature(saved));
+    expect(getConfigSignature({ ...saved, defaultDNS: "system" })).not.toBe(
+      getConfigSignature(saved),
+    );
   });
   it("maps all fields correctly", () => {
     const form = createFormState(baseConfig);
@@ -136,10 +151,17 @@ describe("createFormState", () => {
 describe("buildConfigPayload", () => {
   const form = createFormState(baseConfig);
   it("round-trips fixed-interface DNS and tracks changes", () => {
-    const configured = { ...baseConfig, httpProxyDNS: ["114.114.114.114", "223.5.5.5"] };
+    const configured = {
+      ...baseConfig,
+      httpProxyDNS: ["114.114.114.114", "223.5.5.5"],
+    };
     const restored = createFormState(configured);
-    expect(buildConfigPayload(restored, "").httpProxyDNS).toEqual(configured.httpProxyDNS);
-    expect(getConfigSignature(configured)).not.toBe(getConfigSignature(baseConfig));
+    expect(buildConfigPayload(restored, "").httpProxyDNS).toEqual(
+      configured.httpProxyDNS,
+    );
+    expect(getConfigSignature(configured)).not.toBe(
+      getConfigSignature(baseConfig),
+    );
   });
 
   it("converts port string to number", () => {

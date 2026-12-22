@@ -37,6 +37,7 @@ func (p *ProxyServer) proxyDial(client net.Conn, entry string) httpProxyDial {
 		var remote net.Conn
 		var err error
 		rule := "Fixed"
+		automatic := false
 		if p.proxyPorts().self(target) {
 			return nil, nil, errProxyLoop
 		}
@@ -48,7 +49,11 @@ func (p *ProxyServer) proxyDial(client net.Conn, entry string) httpProxyDial {
 			if route.upstream != "" {
 				rule += " via upstream"
 			}
-			remote, err = p.dialRoute(host, target, route, &trace)
+			if route.alternative == "" {
+				remote, err = p.dialRoute(host, target, route, &trace)
+			} else {
+				remote, err, automatic = p.adaptiveDial(entry, host, target, route, &trace, &start, p.dialRoute)
+			}
 		}
 		if err == nil {
 			err = p.rejectLoop(remote)
@@ -61,6 +66,9 @@ func (p *ProxyServer) proxyDial(client net.Conn, entry string) httpProxyDial {
 		}
 		meter := p.quality.record(start, qualityKey{Target: target, Entry: entry, Rule: rule}, trace, remote, err)
 		if err == nil && connectionMonitorSupported {
+			if automatic && trace.route != "System" {
+				rule += " · Auto"
+			}
 			in, clientOK := tcpPair(client.RemoteAddr(), client.LocalAddr())
 			out, remoteOK := tcpPair(remote.LocalAddr(), remote.RemoteAddr())
 			if clientOK && remoteOK {

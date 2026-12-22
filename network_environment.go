@@ -47,7 +47,7 @@ func (h *routeHistory) invalidate() {
 func (p *ProxyServer) refreshEnvironment() {
 	h := p.quality.history
 	before := h.current.Load()
-	parts, err := networkAttributes()
+	parts, profiles, err := networkAttributes()
 	if err != nil || len(parts) == 0 {
 		h.current.CompareAndSwap(before, nil)
 		return
@@ -59,7 +59,7 @@ func (p *ProxyServer) refreshEnvironment() {
 		return
 	}
 	// An intervening notification invalidates this snapshot and schedules another.
-	h.current.CompareAndSwap(before, &networkEpoch{id: id})
+	h.current.CompareAndSwap(before, &networkEpoch{id: id, profiles: profiles})
 }
 
 func (p *ProxyServer) startRouteHistory(path string) func() {

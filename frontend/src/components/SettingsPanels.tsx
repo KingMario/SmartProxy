@@ -132,7 +132,11 @@ type GeneralSettingsPanelProps = {
 };
 
 function DNSRouteFields({
-  form, prefix, label, disabled, setField,
+  form,
+  prefix,
+  label,
+  disabled,
+  setField,
 }: {
   form: FormState;
   prefix: "default" | "gfw" | "company";
@@ -161,7 +165,9 @@ function DNSRouteFields({
         </p>
       </div>
       <div className="field">
-        <label htmlFor={`${prefix}-dns-bootstrap`}>{label} DNS bootstrap IPs</label>
+        <label htmlFor={`${prefix}-dns-bootstrap`}>
+          {label} DNS bootstrap IPs
+        </label>
         <input
           aria-describedby={`${prefix}-dns-bootstrap-help`}
           disabled={disabled}
@@ -246,7 +252,30 @@ export function GeneralSettingsPanel({
           options={interfaceOptions}
           value={form.defaultIface}
         />
-        <DNSRouteFields disabled={isLoading} form={form} prefix="default" label="Default" setField={setField} />
+        <InterfaceSelector
+          disabled={isLoading}
+          label="Automatic routing alternative"
+          value={form.autoAlternative ?? ""}
+          onChange={(value) => setField("autoAlternative", value)}
+          options={
+            form.autoAlternative &&
+            !interfaceOptions.some((i) => i.name === form.autoAlternative)
+              ? [...interfaceOptions, { name: form.autoAlternative, index: -1 }]
+              : interfaceOptions
+          }
+        />
+        <small className="field-hint">
+          None keeps automatic routing off. For Default domains only, allow this
+          interface for DNS and connections on failure or when recent history
+          favors it. Existing connections stay open.
+        </small>
+        <DNSRouteFields
+          disabled={isLoading}
+          form={form}
+          prefix="default"
+          label="Default"
+          setField={setField}
+        />
 
         <InterfaceSelector
           disabled={isLoading || gfwProxyActive}
@@ -272,7 +301,13 @@ export function GeneralSettingsPanel({
             gfwProxyActive ? "Overridden by upstream proxy." : undefined
           }
         />
-        <DNSRouteFields disabled={isLoading || gfwProxyActive} form={form} prefix="gfw" label="GFW" setField={setField} />
+        <DNSRouteFields
+          disabled={isLoading || gfwProxyActive}
+          form={form}
+          prefix="gfw"
+          label="GFW"
+          setField={setField}
+        />
 
         <details className="advanced-settings">
           <summary>Advanced Company Routing</summary>
@@ -290,8 +325,8 @@ export function GeneralSettingsPanel({
                 tokens={form.companyDomains}
               />
               <p className="field-description" id="company-domains-description">
-                Domains routed through Company VPN. Use comma, Enter, or paste to
-                add domains.
+                Domains routed through Company VPN. Use comma, Enter, or paste
+                to add domains.
               </p>
             </div>
 
@@ -310,13 +345,21 @@ export function GeneralSettingsPanel({
                 setToast({
                   kind: "error",
                   message:
-                    error instanceof Error ? error.message : "Auto-detect failed.",
+                    error instanceof Error
+                      ? error.message
+                      : "Auto-detect failed.",
                 })
               }
               options={interfaceOptions}
               value={form.companyIface}
             />
-            <DNSRouteFields disabled={isLoading} form={form} prefix="company" label="Company" setField={setField} />
+            <DNSRouteFields
+              disabled={isLoading}
+              form={form}
+              prefix="company"
+              label="Company"
+              setField={setField}
+            />
           </div>
         </details>
       </div>

@@ -93,7 +93,7 @@ func TestQualitySOCKSRetry(t *testing.T) {
 	})
 	p := &ProxyServer{Config: Config{DefaultDNS: dns.URL}}
 	p.quality.history = testHistory(t)
-	p.quality.history.current.Store(&networkEpoch{"0123456789abcdef"})
+	p.quality.history.current.Store(&networkEpoch{id: "0123456789abcdef"})
 	p.dns = newRoutedDNSResolver()
 	p.dns.newClient = func(string, []string, interfaceInfo) *http.Client { return dns.Client() }
 	ln, err := net.Listen("tcp4", "127.0.0.1:0")

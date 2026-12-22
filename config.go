@@ -12,6 +12,7 @@ import (
 type Config struct {
 	Port                int      `json:"port"`
 	DefaultIface        string   `json:"defaultIface"`
+	AutoAlternative     string   `json:"autoAlternative,omitempty"`
 	GFWIface            string   `json:"gfwIface"`
 	CompanyIface        string   `json:"companyIface"`
 	GFWListURL          string   `json:"gfwlistUrl"`

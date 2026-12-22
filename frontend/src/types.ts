@@ -9,6 +9,7 @@ export type ConfigResponse = {
   bypassDomains: string[];
   companyDomains: string[];
   companyIface: string;
+  autoAlternative?: string;
   defaultIface: string;
   defaultDNS?: string;
   defaultDNSBootstrap?: string[];
@@ -30,6 +31,7 @@ export type ConfigResponse = {
 };
 
 export type FormState = {
+  autoAlternative?: string;
   defaultDNS: string;
   defaultDNSBootstrap: string;
   gfwDNS: string;

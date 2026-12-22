@@ -39,18 +39,37 @@ const baseProps = {
 };
 
 describe("GeneralSettingsPanel", () => {
+  it("starts automatic routing off and allows an alternative", async () => {
+    const setField = vi.fn();
+    render(<GeneralSettingsPanel {...baseProps} setField={setField} />);
+    const selector = screen.getByRole("combobox", {
+      name: /automatic routing alternative/i,
+    });
+    expect(selector).toHaveValue("");
+    await userEvent.selectOptions(selector, "tun0");
+    expect(setField).toHaveBeenCalledWith("autoAlternative", "tun0");
+  });
   it("shows the routing HTTP port in General Settings", () => {
     render(<GeneralSettingsPanel {...baseProps} />);
     expect(screen.getByText("0.0.0.0:17890")).toBeInTheDocument();
-    expect(screen.getByText(/same Default, GFW and Company routing rules/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/same Default, GFW and Company routing rules/),
+    ).toBeInTheDocument();
   });
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
   it("renders SOCKS5 port input with current value", () => {
-    render(<GeneralSettingsPanel {...baseProps} form={{ ...baseForm, port: "9090" }} />);
-    expect(screen.getByRole("spinbutton", { name: /socks5 port/i })).toHaveValue(9090);
+    render(
+      <GeneralSettingsPanel
+        {...baseProps}
+        form={{ ...baseForm, port: "9090" }}
+      />,
+    );
+    expect(
+      screen.getByRole("spinbutton", { name: /socks5 port/i }),
+    ).toHaveValue(9090);
   });
 
   it("calls setField('port', ...) when port input changes", async () => {
@@ -73,8 +92,10 @@ describe("GeneralSettingsPanel", () => {
   it("calls setField('defaultIface', ...) when default interface changes", async () => {
     const setField = vi.fn();
     render(<GeneralSettingsPanel {...baseProps} setField={setField} />);
-    const selects = screen.getAllByRole("combobox");
-    await userEvent.selectOptions(selects[0], "eth0");
+    await userEvent.selectOptions(
+      screen.getByRole("combobox", { name: /Default Interface/i }),
+      "eth0",
+    );
     expect(setField).toHaveBeenCalledWith("defaultIface", "eth0");
   });
 
@@ -88,7 +109,9 @@ describe("GeneralSettingsPanel", () => {
 
   it("shows GFW override warning when gfwProxyActive", () => {
     render(<GeneralSettingsPanel {...baseProps} gfwProxyActive />);
-    expect(screen.getByText("Overridden by upstream proxy.")).toBeInTheDocument();
+    expect(
+      screen.getByText("Overridden by upstream proxy."),
+    ).toBeInTheDocument();
   });
 
   it("does not show GFW override warning when gfwProxyActive is false", () => {
@@ -160,16 +183,20 @@ describe("GeneralSettingsPanel", () => {
   it("calls setField('gfwIface', ...) when GFW interface is manually selected", async () => {
     const setField = vi.fn();
     render(<GeneralSettingsPanel {...baseProps} setField={setField} />);
-    const selects = screen.getAllByRole("combobox");
-    await userEvent.selectOptions(selects[1], "tun0");
+    await userEvent.selectOptions(
+      screen.getByRole("combobox", { name: /GFW Interface/i }),
+      "tun0",
+    );
     expect(setField).toHaveBeenCalledWith("gfwIface", "tun0");
   });
 
   it("calls setField('companyIface', ...) when Company interface is manually selected", async () => {
     const setField = vi.fn();
     render(<GeneralSettingsPanel {...baseProps} setField={setField} />);
-    const selects = screen.getAllByRole("combobox");
-    await userEvent.selectOptions(selects[2], "eth0");
+    await userEvent.selectOptions(
+      screen.getByRole("combobox", { name: /Company Interface/i }),
+      "eth0",
+    );
     expect(setField).toHaveBeenCalledWith("companyIface", "eth0");
   });
 

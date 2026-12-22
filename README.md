@@ -98,8 +98,33 @@ The default selection follows the current network. Choose another saved
 network to inspect it separately. Groups are keyed by network fingerprint,
 host and port, proxy entry, rule and selected route. An attempt within the
 last 24 hours makes a group recent. Means include all retained successful
-setups, even when the last attempt failed. No recommendation or automatic
-switching is applied.
+setups, even when the last attempt failed. Suggestions are read-only unless you explicitly choose an alternative
+interface in **Network & DNS → Automatic routing alternative**. None (the
+default) keeps automatic routing disabled. This option permits both DNS and
+TCP on the alternative for Default domains over HTTP 17890 and SOCKS5.
+Company domains, bypass rules, GFW, literal IPs and fixed HTTP are excluded.
+No background probes run. A failed dial can try the other interface once
+before any payload is forwarded. Each dial is recorded separately. A clear
+recent advantage can put the alternative first on new connections. A failure
+on that interface in the current hour suppresses preference for that hour.
+Changing networks or clearing history invalidates the decision. System DNS
+and private IPs still follow the system route.
+
+* **Active interfaces** estimates the type of each active IPv4 adapter from
+  its name and, on Windows, its type and description. Windows also groups
+  established public IPv4 TCP connections of recognized tunnel processes
+  by peer and source interface. A tunnel process using a VPN interface
+  suggests possible nesting. It does not identify the tunnel carrying any
+  single request. These live observations are not added to the history file.
+* **Route suggestions** compares active, non-virtual interface candidates
+  in the current environment for the same host, port, entry and rule.
+  Only Default and GFW routes via HTTP or SOCKS5 qualify. The analysis
+  uses hourly buckets starting within the last 24 hours and needs at
+  least five attempts per candidate. The leading success rate must be
+  at least 90%. When alternatives are within 10 percentage points, the
+  leader must also have at least 20% and 10 ms faster mean successful
+  setup than those alternatives. Setup excludes TLS and server response
+  time. Fixed, system, upstream and company routes are excluded.
 
 * Network identification uses the active IPv4 interfaces, addresses, gateway
   and resolver information, plus configured proxy and DNS settings. Only a

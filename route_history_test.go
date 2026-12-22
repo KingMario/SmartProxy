@@ -35,8 +35,8 @@ func TestNetworkID(t *testing.T) {
 func TestHistoryEnvironmentAndRestart(t *testing.T) {
 	h := testHistory(t)
 	now := time.Now()
-	a := &networkEpoch{networkID([]string{"private network A"}, Config{})}
-	b := &networkEpoch{networkID([]string{"private network B"}, Config{})}
+	a := &networkEpoch{id: networkID([]string{"private network A"}, Config{})}
+	b := &networkEpoch{id: networkID([]string{"private network B"}, Config{})}
 	h.current.Store(a)
 	h.learn(a, historySample(now.Add(-2*time.Hour)))
 	h.invalidate()
@@ -82,7 +82,7 @@ func TestHistoryEnvironmentAndRestart(t *testing.T) {
 func TestHistoryExpiry(t *testing.T) {
 	now := time.Now().Truncate(time.Hour)
 	h := testHistory(t)
-	e := &networkEpoch{"0123456789abcdef"}
+	e := &networkEpoch{id: "0123456789abcdef"}
 	h.current.Store(e)
 	h.learn(e, historySample(now.Add(-historyTTL-time.Hour)))
 	h.learn(e, historySample(now.Add(-historyFresh)))
@@ -117,7 +117,7 @@ func TestHistoryExpiry(t *testing.T) {
 
 func TestHistoryLimit(t *testing.T) {
 	h := testHistory(t)
-	e := &networkEpoch{"0123456789abcdef"}
+	e := &networkEpoch{id: "0123456789abcdef"}
 	h.current.Store(e)
 	now := time.Now()
 	for i := 0; i <= historyLimit; i++ {
@@ -139,7 +139,7 @@ func TestHistoryClearAndAccess(t *testing.T) {
 	h := testHistory(t)
 	p := &ProxyServer{}
 	p.quality.history = h
-	e := &networkEpoch{"0123456789abcdef"}
+	e := &networkEpoch{id: "0123456789abcdef"}
 	h.current.Store(e)
 	now := time.Now()
 	h.learn(e, historySample(now))
@@ -205,7 +205,7 @@ func TestHistoryCorruptFile(t *testing.T) {
 
 func TestHistoryConcurrent(t *testing.T) {
 	h := testHistory(t)
-	h.current.Store(&networkEpoch{"0123456789abcdef"})
+	h.current.Store(&networkEpoch{id: "0123456789abcdef"})
 	var wg sync.WaitGroup
 	for range 4 {
 		wg.Go(func() {

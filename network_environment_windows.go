@@ -8,7 +8,8 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-func networkAttributes() ([]string, error) {
+func networkAttributes() ([]string, []adapterProfile, error) {
+	var profiles []adapterProfile
 	size := uint32(16384)
 	for range 4 {
 		buf := make([]byte, size)
@@ -18,7 +19,7 @@ func networkAttributes() ([]string, error) {
 			continue
 		}
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		var parts []string
 		for a := first; a != nil; a = a.Next {
@@ -38,6 +39,7 @@ func networkAttributes() ([]string, error) {
 			if !active {
 				continue
 			}
+			profiles = append(profiles, classifyAdapter(name, windows.UTF16PtrToString(a.Description), a.IfType))
 			parts = append(parts, fmt.Sprintf("%s net %v metric %d", name, a.NetworkGuid, a.Ipv4Metric))
 			for g := a.FirstGatewayAddress; g != nil; g = g.Next {
 				parts = append(parts, name+" gw "+g.Address.IP().String())
@@ -48,7 +50,7 @@ func networkAttributes() ([]string, error) {
 			}
 			parts = append(parts, name+" dns "+strings.Join(dns, ","))
 		}
-		return parts, nil
+		return parts, profiles, nil
 	}
-	return nil, windows.ERROR_BUFFER_OVERFLOW
+	return nil, nil, windows.ERROR_BUFFER_OVERFLOW
 }

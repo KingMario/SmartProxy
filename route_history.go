@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"sync"
 	"sync/atomic"
@@ -21,7 +22,10 @@ const (
 	historyMaxBytes = 8 << 20
 )
 
-type networkEpoch struct{ id string }
+type networkEpoch struct {
+	id       string
+	profiles []adapterProfile
+}
 
 type historyKey struct {
 	Environment string `json:"environment"`
@@ -61,11 +65,12 @@ type historyRow struct {
 }
 
 type historyView struct {
-	Current      string       `json:"current"`
-	Environments []string     `json:"environments"`
-	Rows         []historyRow `json:"rows"`
-	Warning      string       `json:"warning,omitempty"`
-	Saved        time.Time    `json:"saved"`
+	Insights     *routeInsights `json:"insights,omitempty"`
+	Current      string         `json:"current"`
+	Environments []string       `json:"environments"`
+	Rows         []historyRow   `json:"rows"`
+	Warning      string         `json:"warning,omitempty"`
+	Saved        time.Time      `json:"saved"`
 }
 
 type routeHistory struct {
@@ -152,7 +157,8 @@ func (h *routeHistory) view(now time.Time, requested string) historyView {
 	h.mu.Lock()
 	h.pruneLocked(now)
 	v := historyView{Rows: []historyRow{}, Environments: []string{}, Warning: h.warning, Saved: h.saved}
-	if e := h.current.Load(); e != nil {
+	e := h.epoch()
+	if e != nil {
 		v.Current = e.id
 	}
 	if requested == "" {
@@ -167,6 +173,9 @@ func (h *routeHistory) view(now time.Time, requested string) historyView {
 		}
 	}
 	h.mu.Unlock()
+	if e != nil && requested == e.id && len(e.profiles) > 0 {
+		v.Insights = analyzeRoutes(now, e.profiles, selected)
+	}
 	// Keep aggregation and sorting off the dialers' critical path.
 	groups := map[historyKey]*historyRow{}
 	for _, b := range selected {
@@ -289,7 +298,7 @@ func (h *routeHistory) clear() error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if e := h.epoch(); e != nil {
-		h.current.CompareAndSwap(e, &networkEpoch{id: e.id})
+		h.current.CompareAndSwap(e, &networkEpoch{id: e.id, profiles: e.profiles})
 	}
 	clear(h.buckets)
 	h.dirty, h.unreadable = false, false
@@ -320,5 +329,14 @@ func (p *ProxyServer) handleHistory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(h.view(time.Now(), r.URL.Query().Get("environment")))
+	v := h.view(time.Now(), r.URL.Query().Get("environment"))
+	if v.Insights != nil && runtime.GOOS == "windows" {
+		rows, err := p.connectionSnapshot()
+		if err != nil {
+			v.Insights.Unavailable = true
+		} else {
+			v.Insights.Tunnels = tunnelPaths(rows, v.Insights.Adapters)
+		}
+	}
+	json.NewEncoder(w).Encode(v)
 }
