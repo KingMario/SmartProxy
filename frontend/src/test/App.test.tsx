@@ -172,6 +172,8 @@ describe("App", () => {
     await waitFor(() => expect(chat).toBeEnabled());
     await user.click(screen.getByRole("checkbox", { name: /site.test/ }));
     const suggestion = chat.getAttribute("placeholder");
+    expect(suggestion).toContain("site.test");
+    expect(suggestion).toContain("The connection attempt failed (TCP)");
     await user.click(chat);
     fireEvent.keyDown(chat, { key: "ArrowRight", isComposing: true });
     expect(fireEvent.contextMenu(chat, { button: 2 })).toBe(true);
@@ -223,6 +225,69 @@ describe("App", () => {
     window.history.replaceState(null, "", "/");
   });
 
+  it.each(["live", "history"])(
+    "recommends outside the filter in %s and keeps additions opt-in",
+    async (source) => {
+      setupMocks({ zeroConfig: true });
+      const fallback =
+        mockFetchJson.getMockImplementation() as typeof fetchJson;
+      let asked: unknown;
+      mockFetchJson.mockImplementation((url: string, init?: RequestInit) => {
+        if (url === "/api/status")
+          return Promise.resolve({
+            running: true,
+            credentialManager: "Credential Manager",
+          });
+        if (url !== "/api/diagnostics") return fallback(url, init);
+        const data = JSON.parse(String(init?.body));
+        if (data.action === "ask") {
+          asked = data;
+          return Promise.resolve({ answer: "Done", suggestions: [] });
+        }
+        const observations = [
+          { domain: "app.example", entry: "HTTP", at: 100 },
+          { domain: "service.test", entry: "HTTP", at: 113, failed: true },
+        ];
+        return Promise.resolve({
+          configured: true,
+          current: "sample",
+          observations,
+          rows: observations.map((o) => ({
+            ...o,
+            route: "vpn",
+            attempts: 1,
+            success: o.failed ? 0 : 1,
+            failures: {},
+          })),
+        });
+      });
+      await renderApp();
+      await user.click(await screen.findByRole("tab", { name: "Diagnostics" }));
+      await screen.findByText("OpenAI key detected");
+      if (source === "history")
+        await user.selectOptions(screen.getByLabelText("Evidence"), "history");
+      await user.type(screen.getByLabelText("Filter domains"), "app.example");
+      await user.click(screen.getByRole("checkbox", { name: /app.example/ }));
+      expect(screen.getByText(/13s from app.example/)).toBeVisible();
+      const input = screen.getByLabelText("Ask about selected connections");
+      expect(input.getAttribute("placeholder")).not.toContain("service.test");
+      await user.click(
+        screen.getByRole("button", { name: "Add service.test to selection" }),
+      );
+      expect(input.getAttribute("placeholder")).toContain("service.test");
+      expect(asked).toBeUndefined();
+      await user.click(
+        screen.getByRole("button", {
+          name: "Remove service.test from selection",
+        }),
+      );
+      await user.type(input, "Why?");
+      await user.click(screen.getByText("Send to OpenAI"));
+      expect(asked).toMatchObject({ domains: ["app.example"] });
+      expect(JSON.stringify(asked)).not.toContain("service.test");
+      window.history.replaceState(null, "", "/");
+    },
+  );
   it("queries the selected history hours and filters inherited rules in the editor", async () => {
     setupMocks({
       zeroConfig: true,
@@ -284,10 +349,20 @@ describe("App", () => {
       await user.click(
         screen.getByRole("checkbox", { name: new RegExp("^" + name) }),
       );
-    await user.type(
-      screen.getByLabelText("Ask about selected connections"),
-      "Why?",
+    const input = screen.getByLabelText("Ask about selected connections");
+    expect(input.getAttribute("placeholder")).toContain(
+      "During the selected hours, both TCP connections succeeded",
     );
+    await user.type(input, "Why?");
+    const second = screen.getByRole("checkbox", {
+      name: /^api.dev.example.test/,
+    });
+    await user.click(second);
+    expect(input).toHaveValue("Why?");
+    expect(input.getAttribute("placeholder")).not.toContain(
+      "api.dev.example.test",
+    );
+    await user.click(second);
     await user.click(screen.getByRole("button", { name: "Send to OpenAI" }));
     expect(asked).toMatchObject({
       window: { first: end - 4, last: end, environment: "networkA" },

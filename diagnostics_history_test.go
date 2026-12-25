@@ -49,6 +49,9 @@ func TestDiagnosisAfterRestart(t *testing.T) {
 	if snap.Activity[a.id] != (historyActivity{Attempts: 2, Failed: 1}) {
 		t.Fatal("activity not limited to requested hours")
 	}
+	if len(snap.Observations) != 2 || snap.Observations[0].Failed == snap.Observations[1].Failed {
+		t.Fatal("missing per-hour observations", snap.Observations)
+	}
 	row := snap.Rows[0]
 	if row.Attempts != 2 || row.Success != 1 || row.Timeouts != 1 || row.Failures["Unclassified"] != 1 || row.SetupMS != 30 {
 		t.Fatalf("wrong range or mixed environments: %+v", row)
@@ -96,7 +99,7 @@ func TestHistoricalRuleContext(t *testing.T) {
 		if err := json.NewDecoder(r.Body).Decode(&envelope); err != nil {
 			t.Fatal(err)
 		}
-		for _, bad := range []string{"private.test", "Wi-Fi", "vpn", "logCounts", a.id, b.id} {
+		for _, bad := range []string{"private.test", "Wi-Fi", "vpn", "logCounts", "observations", a.id, b.id} {
 			if strings.Contains(envelope.Input, bad) {
 				t.Fatal("unrelated data", bad)
 			}

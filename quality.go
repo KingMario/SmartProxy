@@ -70,6 +70,7 @@ func (m *transferMeter) finish(up, down int64) {
 }
 
 type qualitySample struct {
+	environment       string
 	key               qualityKey
 	at                time.Time
 	elapsed, dns, tcp time.Duration
@@ -117,6 +118,9 @@ func (q *qualityLog) record(start time.Time, key qualityKey, d dialTrace, conn n
 		key.Route = "System"
 	}
 	s := qualitySample{key: key, at: now, elapsed: now.Sub(start), dns: d.dns, tcp: d.tcp, hasDNS: d.hasDNS}
+	if d.epoch != nil {
+		s.environment = d.epoch.id
+	}
 	if err != nil {
 		s.failure = d.stage
 		if s.failure == "" {
@@ -192,9 +196,16 @@ type qualityRow struct {
 func ms(d time.Duration) float64 { return float64(d) / float64(time.Millisecond) }
 
 func (q *qualityLog) snapshot(now time.Time) []qualityRow {
+	return summarizeQuality(now, q.copySamples())
+}
+
+func (q *qualityLog) copySamples() []qualitySample {
 	q.mu.Lock()
-	samples := append([]qualitySample(nil), q.samples...)
-	q.mu.Unlock()
+	defer q.mu.Unlock()
+	return append([]qualitySample(nil), q.samples...)
+}
+
+func summarizeQuality(now time.Time, samples []qualitySample) []qualityRow {
 	groups := make(map[qualityKey]*qualityRow)
 	cutoff := now.Add(-qualityWindow)
 	for _, s := range samples {

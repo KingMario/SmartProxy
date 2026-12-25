@@ -50,7 +50,7 @@ func TestDiagnosticPrivacyAndRules(t *testing.T) {
 			Input string
 			Store *bool
 		}
-		if json.Unmarshal(b, &payload) != nil || payload.Store == nil || *payload.Store || !strings.Contains(payload.Input, "timeout\":1") || !strings.Contains(payload.Input, "R7") {
+		if json.Unmarshal(b, &payload) != nil || strings.Contains(payload.Input, "observations") || payload.Store == nil || *payload.Store || !strings.Contains(payload.Input, "timeout\":1") || !strings.Contains(payload.Input, "R7") {
 			t.Fatal("missing evidence or storage setting")
 		}
 		if calls > 1 {

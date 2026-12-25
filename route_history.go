@@ -77,6 +77,7 @@ type historyActivity struct {
 }
 
 type historyView struct {
+	selected     []historyBucket            // scoped hourly observations for local diagnostics only
 	Activity     map[string]historyActivity `json:"-"`
 	Insights     *routeInsights             `json:"insights,omitempty"`
 	Current      string                     `json:"current"`
@@ -206,6 +207,9 @@ func (h *routeHistory) viewHours(now time.Time, requested string, first, last in
 	h.mu.Unlock()
 	if last == 0 && e != nil && requested == e.id && len(e.profiles) > 0 {
 		v.Insights = analyzeRoutes(now, e.profiles, selected)
+	}
+	if last != 0 {
+		v.selected = selected
 	}
 	// Keep aggregation and sorting off the dialers' critical path.
 	groups := map[historyKey]*historyRow{}

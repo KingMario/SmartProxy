@@ -1,23 +1,18 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { InterfaceRule } from "../types";
 import { fetchJson } from "../utils";
+import { relatedDomains, type DomainObservation } from "./relatedDomains";
 import "./Diagnostics.scss";
 
-type Row = {
-  domain: string;
-  route: string;
-  entry: string;
-  attempts: number;
-  success: number;
-  timeouts: number;
-  tlsFailed?: number;
-  lastSeen?: string;
-  failures: Record<string, number>;
-};
+import {
+  diagnosticQuestion,
+  type DiagnosticRow as Row,
+} from "./diagnosticQuestion";
 type HistoryWindow = { first: number; last: number; environment: string };
 type Snapshot = {
   configured: boolean;
   rows: Row[];
+  observations?: DomainObservation[];
   current?: string;
   environments?: string[];
   activity?: Record<string, { failed: number; attempts: number }>;
@@ -38,8 +33,6 @@ function hourLabel(hour: number) {
 type Suggestion = { domain: string; interface: string; reason: string };
 type Reply = { answer: string; suggestions: Suggestion[] };
 type Turn = { question: string; answer: string };
-const questionSuggestion =
-  "Why did this site fail? Should these domains share an exit?";
 const endpoint = "/api/diagnostics";
 function post(data: object) {
   return {
@@ -215,6 +208,23 @@ export default function Diagnostics({
     if (group) group.push(row);
     else groups.set(row.domain, [row]);
   }
+  const recommendations = useMemo(
+    () => relatedDomains(snapshot.observations ?? [], domains),
+    [snapshot.observations, domains],
+  );
+  const matchesFilter = (host: string) =>
+    host.includes(filter.trim().toLowerCase());
+  const hiddenSelection = domains.filter((host) => !matchesFilter(host));
+  function toggleDomain(host: string) {
+    if (domains.length >= 20 && !domains.includes(host)) return;
+    setDomains(toggle(domains, host));
+    setOptions([]);
+    setSelected([]);
+  }
+  const questionSuggestion = diagnosticQuestion(
+    domains.flatMap((host) => groups.get(host) ?? []),
+    !!range,
+  );
   const changes = options.filter((s) => {
     const prior = matchedRule(rules, s.domain);
     return prior?.interface !== s.interface || prior.fallback;
@@ -403,7 +413,7 @@ export default function Diagnostics({
           />
           <div className="diag-list">
             {[...groups]
-              .filter(([host]) => host.includes(filter.trim().toLowerCase()))
+              .filter(([host]) => matchesFilter(host))
               .map(([host, samples]) => {
                 const rule = matchedRule(rules, host);
                 return (
@@ -412,11 +422,7 @@ export default function Diagnostics({
                       type="checkbox"
                       checked={domains.includes(host)}
                       disabled={domains.length >= 20 && !domains.includes(host)}
-                      onChange={() => {
-                        setDomains(toggle(domains, host));
-                        setOptions([]);
-                        setSelected([]);
-                      }}
+                      onChange={() => toggleDomain(host)}
                     />
                     <span>
                       {host}
@@ -452,6 +458,61 @@ export default function Diagnostics({
               </p>
             )}
           </div>
+          {hiddenSelection.length > 0 && (
+            <div className="diag-actions">
+              <small>Selected outside filter</small>
+              {hiddenSelection.map((host) => (
+                <button
+                  key={host}
+                  type="button"
+                  className="button button--link"
+                  aria-label={"Remove " + host + " from selection"}
+                  onClick={() => toggleDomain(host)}
+                >
+                  {host} ×
+                </button>
+              ))}
+            </div>
+          )}
+          {recommendations.length > 0 && (
+            <div className="diag-related">
+              <strong>Possibly related domains</strong>
+              <small>
+                {range
+                  ? "Compared by last activity in each hourly group. Failures may have occurred earlier."
+                  : "Compared by connection start time and active clients when available."}{" "}
+                These are possible matches, not confirmed dependencies. Only
+                selected domains are sent.
+              </small>
+              <ul>
+                {recommendations.map((m) => (
+                  <li key={m.domain}>
+                    <span>
+                      {m.domain}
+                      <small>
+                        {m.failed
+                          ? range
+                            ? "Failure in hourly group · "
+                            : "Failure · "
+                          : ""}
+                        {m.seconds}s from {m.anchor}
+                        {m.sameClient ? " · Same active process" : ""}
+                      </small>
+                    </span>
+                    <button
+                      type="button"
+                      className="button button--add"
+                      aria-label={"Add " + m.domain + " to selection"}
+                      disabled={domains.length >= 20}
+                      onClick={() => toggleDomain(m.domain)}
+                    >
+                      Add
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
         </fieldset>
         <div aria-live="polite">
           {history.map((t, i) => (

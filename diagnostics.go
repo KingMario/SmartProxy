@@ -70,6 +70,7 @@ type diagnosticRow struct {
 }
 
 type diagnosticSnapshot struct {
+	Observations []domainObservation        `json:"observations,omitempty"`
 	Activity     map[string]historyActivity `json:"activity,omitempty"`
 	Rows         []diagnosticRow            `json:"rows"`
 	Current      string                     `json:"current,omitempty"`
@@ -81,7 +82,9 @@ type diagnosticSnapshot struct {
 func (p *ProxyServer) diagnosticSnapshot(now time.Time, window *diagnosticWindow) (diagnosticSnapshot, error) {
 	snap := diagnosticSnapshot{Rows: []diagnosticRow{}}
 	if window == nil {
-		snap.Rows = p.diagnosticRows(now)
+		samples := p.quality.copySamples()
+		snap.Rows = diagnosticRows(now, samples)
+		snap.Observations = liveObservations(now, samples)
 		return snap, nil
 	}
 	if window.First <= 0 || window.Last < window.First || window.Last > now.Unix()/3600 || window.Last-window.First >= int64(historyTTL/time.Hour) {
@@ -94,9 +97,16 @@ func (p *ProxyServer) diagnosticSnapshot(now time.Time, window *diagnosticWindow
 	v := h.viewHours(now, window.Environment, window.First, window.Last)
 	snap.Current, snap.Environments, snap.Warning = v.Current, v.Environments, v.Warning
 	snap.Activity = v.Activity
+	for _, b := range v.selected {
+		if host := diagnosticHost(b.Target); host != "" {
+			snap.Observations = append(snap.Observations, domainObservation{
+				Domain: host, Entry: b.Entry, At: b.LastSeen.Unix(), Failed: b.Success < b.Attempts || b.TLSFailed > 0,
+			})
+		}
+	}
 	for _, r := range v.Rows {
-		host, _, err := net.SplitHostPort(r.Target)
-		if err != nil || normalizeRules([]InterfaceRule{{Domain: host, Interface: "check"}}) != nil {
+		host := diagnosticHost(r.Target)
+		if host == "" {
 			continue
 		}
 		setup := 0
@@ -112,11 +122,11 @@ func (p *ProxyServer) diagnosticSnapshot(now time.Time, window *diagnosticWindow
 	return snap, nil
 }
 
-func (p *ProxyServer) diagnosticRows(now time.Time) []diagnosticRow {
+func diagnosticRows(now time.Time, samples []qualitySample) []diagnosticRow {
 	rows := []diagnosticRow{}
-	for _, r := range p.quality.snapshot(now) {
-		host, _, err := net.SplitHostPort(r.Target)
-		if err != nil || normalizeRules([]InterfaceRule{{Domain: host, Interface: "check"}}) != nil {
+	for _, r := range summarizeQuality(now, samples) {
+		host := diagnosticHost(r.Target)
+		if host == "" {
 			continue
 		}
 		rows = append(rows, diagnosticRow{r.tlsCounts, host, r.Route, r.Entry, r.Attempts, r.Success, r.Timeouts, r.Failures, r.LastSeen, int(r.MeanMs)})
@@ -238,6 +248,11 @@ func (d *diagnosticHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		http.Error(w, err.Error(), 400)
 		return
+	}
+	if q.Action != "ask" && q.Window == nil && len(snap.Observations) > 0 && connectionMonitorSupported {
+		if connections, err := d.proxy.connectionSnapshot(); err == nil {
+			annotateActiveClients(snap.Observations, connections)
+		}
 	}
 	if q.Action == "snapshot" {
 		w.Header().Set("Content-Type", "application/json")
