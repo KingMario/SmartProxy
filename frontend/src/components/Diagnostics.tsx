@@ -38,6 +38,8 @@ function hourLabel(hour: number) {
 type Suggestion = { domain: string; interface: string; reason: string };
 type Reply = { answer: string; suggestions: Suggestion[] };
 type Turn = { question: string; answer: string };
+const questionSuggestion =
+  "Why did this site fail? Should these domains share an exit?";
 const endpoint = "/api/diagnostics";
 function post(data: object) {
   return {
@@ -531,9 +533,31 @@ export default function Diagnostics({
             maxLength={1800}
             value={question}
             onChange={(e) => setQuestion(e.target.value)}
-            placeholder="Why did this site fail? Should these domains share an exit?"
+            placeholder={questionSuggestion}
+            aria-describedby="diagnostic-question-hint"
+            onKeyDown={(e) => {
+              if (
+                e.key !== "ArrowRight" ||
+                e.currentTarget.value ||
+                e.currentTarget.disabled ||
+                e.nativeEvent.isComposing ||
+                e.shiftKey ||
+                e.altKey ||
+                e.ctrlKey ||
+                e.metaKey
+              )
+                return;
+              e.preventDefault();
+              setQuestion(questionSuggestion);
+            }}
           />
         </label>
+        <small
+          id="diagnostic-question-hint"
+          hidden={!!question || !configured || busy}
+        >
+          Press → to use the suggestion.
+        </small>
         <small>
           Send shares your question, up to six previous turns, selected domains,
           connection statistics, route IDs, matching saved rules (including
