@@ -102,6 +102,96 @@ describe("App", () => {
     });
   });
 
+  it("keeps chat disabled without credentials and stages only reviewed rules before Save", async () => {
+    const unrelated = { domain: "keep.test", interface: "vpn", fallback: true };
+    setupMocks(
+      {
+        zeroConfig: true,
+        interfaceRules: [
+          unrelated,
+          { domain: "site.test", interface: "other", fallback: true },
+        ],
+      },
+      [{ index: 4, name: "vpn" }],
+    );
+    const fallback = mockFetchJson.getMockImplementation() as typeof fetchJson;
+    let configured = false;
+    const questions: unknown[] = [];
+    mockFetchJson.mockImplementation((url: string, init?: RequestInit) => {
+      if (url === "/api/status")
+        return Promise.resolve({
+          running: true,
+          credentialManager: "Credential Manager",
+        });
+      if (url === "/api/diagnostics") {
+        const data = JSON.parse(String(init?.body));
+        if (data.action === "check")
+          return Promise.resolve({
+            configured,
+            rows: [
+              {
+                domain: "site.test",
+                entry: "HTTP",
+                route: "other",
+                attempts: 1,
+                success: 0,
+                failures: { TCP: 1 },
+              },
+            ],
+          });
+        questions.push(data);
+        return Promise.resolve({
+          answer: "Possible exit mismatch",
+          suggestions: [
+            { domain: "site.test", interface: "vpn", reason: "Retry together" },
+          ],
+        });
+      }
+      return fallback(url, init);
+    });
+    await renderApp();
+    await user.click(await screen.findByRole("tab", { name: "Diagnostics" }));
+    const chat = screen.getByLabelText("Ask about selected connections");
+    expect(chat).toBeDisabled();
+    const send = screen.getByRole("button", { name: "Send to OpenAI" });
+    expect(send).toBeDisabled();
+    await screen.findByText("site.test");
+    configured = true;
+    await user.click(screen.getByText("Check key & refresh"));
+    await waitFor(() => expect(chat).toBeEnabled());
+    await user.click(screen.getByRole("checkbox", { name: /site.test/ }));
+    await user.type(chat, "Why?");
+    await user.click(send);
+    await screen.findByText("Possible exit mismatch");
+    await user.type(chat, "Next?");
+    await user.click(send);
+    expect(questions[1]).toMatchObject({
+      domains: ["site.test"],
+      history: [{ question: "Why?", answer: "Possible exit mismatch" }],
+    });
+    const review = screen.getByText("Review in Interface Rules");
+    expect(review).toBeDisabled();
+    await user.click(screen.getByRole("checkbox", { name: /Retry together/ }));
+    await user.click(review);
+    await waitFor(() =>
+      expect(
+        screen.getByRole("tab", { name: "Interface Rules" }),
+      ).toHaveAttribute("aria-selected", "true"),
+    );
+    expect(mockPost).not.toHaveBeenCalled();
+    await user.click(screen.getByLabelText("Save"));
+    expect(mockPost).toHaveBeenCalledWith(
+      "/api/config",
+      expect.objectContaining({
+        interfaceRules: [
+          unrelated,
+          { domain: "site.test", interface: "vpn", fallback: false },
+        ],
+      }),
+    );
+    window.history.replaceState(null, "", "/");
+  });
+
   it("saves optional interface rules without restoring legacy routing", async () => {
     setupMocks({ zeroConfig: true }, [{ index: 3, name: "vpn" }]);
     await renderApp();
@@ -138,15 +228,35 @@ describe("App", () => {
     const add = screen.getByRole("button", { name: "Add rule" });
     add.focus();
     await user.keyboard("{Enter}");
-    expect(screen.getByRole("group", { name: "Rule 2" })).toContainElement(
-      document.activeElement as HTMLElement,
+    const table = screen.getByRole("table", { name: "Interface rules" });
+    expect(table.querySelectorAll("tbody tr")).toHaveLength(2);
+    expect(
+      screen.getAllByRole("columnheader").map((h) => h.textContent),
+    ).toEqual(["Domain", "Interface", "Fallback", "Action"]);
+    expect(
+      screen.getByRole("textbox", { name: "Domain, rule 2" }),
+    ).toHaveFocus();
+    expect(
+      screen.getByRole("combobox", { name: "Interface, rule 1" }),
+    ).toHaveDisplayValue("test (unavailable)");
+    await user.click(
+      screen.getByRole("checkbox", { name: "Fallback, rule 2" }),
     );
-    expect(screen.getAllByLabelText("Domain")[1]).toHaveFocus();
+    expect(
+      screen.getByRole("checkbox", { name: "Fallback, rule 1" }),
+    ).not.toBeChecked();
+    expect(
+      screen.getByRole("checkbox", { name: "Fallback, rule 2" }),
+    ).toHaveFocus();
     await user.click(
       screen.getByRole("button", { name: "Remove rule 1 for a.test" }),
     );
     expect(screen.getByLabelText("Domain")).toHaveFocus();
+    expect(
+      screen.getByRole("checkbox", { name: "Fallback, rule 1" }),
+    ).toBeChecked();
     await user.click(screen.getByRole("button", { name: "Remove rule 1" }));
+    expect(screen.queryByRole("table")).toBeNull();
     expect(add).toHaveFocus();
   });
   it("shows automatic routing without legacy controls", async () => {

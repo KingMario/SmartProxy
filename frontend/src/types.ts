@@ -72,6 +72,7 @@ export type StatusResponse = {
   } | null;
   connectionMonitor?: boolean;
   qualityMonitor?: boolean;
+  credentialManager?: string;
   httpProxyIface?: string;
   httpProxyPort?: number;
   directHttpProxyPort?: number;

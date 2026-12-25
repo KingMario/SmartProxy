@@ -265,6 +265,19 @@ When prompted, complete sign-in yourself through the system network prompt. Smar
 
 Checks run about every 15 seconds during sign-in and every two minutes when online. **Check again** requests an earlier check. A successful check releases protection and clears cached DNS. A bridged VM may need its own authentication. The host proxy only controls requests sent through it.
 
+### Connection diagnostics (optional, desktop only)
+
+Open **Diagnostics** in the Windows or macOS desktop console. The conversation stays disabled until SmartProxy can read a key. Use a dedicated OpenAI project key and keep it out of the chat.
+
+* Windows — open **Credential Manager → Windows Credentials → Add a generic credential**. Use `SmartProxy.OpenAI` for the address, `SmartProxy` for the username and the API key for the password. Other programs running as the same user may also read generic credentials.
+* macOS — use the account `SmartProxy` and website `smartproxy-openai.invalid` in Passwords. Only internet passwords accessible to the system keychain utility can be read. If the entry is unavailable, use **Keychain Access** to add a password named `SmartProxy.OpenAI` in the login keychain with the same account. This entry takes priority. Passwords may sync through iCloud.
+
+Click **Check key & refresh** after adding, changing or deleting a credential. This checks local availability and format only. SmartProxy reads the credential again for each question. It never returns the key to the web UI. The service console has no diagnostic endpoint.
+
+Reproduce the problem, refresh, then select up to 20 domains from the last 30 minutes. Include a working comparison on the desired interface. **Send to OpenAI** uses the HTTP proxy on port 17890 and the Responses API (`gpt-5.4-mini`, `store: false`). API charges may apply. The request includes the question, up to six prior exchanges, selected domain names, timestamps, connection and TLS statistics, route IDs and counts of recognized log events. Raw logs stay local. Avoid putting secrets in the question. Clear the conversation before switching to unrelated cases.
+
+A successful TCP connection or likely TLS handshake cannot establish whether an HTTPS site blocked a request. Review the proposed exit and affected subdomains. **Review in Interface Rules** updates the draft with fallback disabled. Check existing unsaved changes before clicking **Save**. Only new connections use the saved rules.
+
 ## 📝 License
 
 Copyright © 2026-2027 MarioStudio.

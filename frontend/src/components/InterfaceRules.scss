@@ -1,0 +1,133 @@
+.interface-rules {
+  container-type: inline-size;
+  --divider: #d6dce4;
+  --header: #f1f5f9;
+  --highlight: #eff6ff;
+
+  @media (prefers-color-scheme: dark) {
+    --divider: #475569;
+    --header: #182233;
+    --highlight: #273851;
+  }
+
+  .panel__body {
+    gap: 0.75rem;
+    padding: 0.75rem 1rem;
+  }
+
+  summary {
+    cursor: pointer;
+    padding: 0.25rem 0.5rem;
+    min-height: 1.5rem;
+  }
+
+  details p {
+    margin: 0.5rem;
+  }
+
+  table {
+    width: 100%;
+    table-layout: fixed;
+    border-collapse: collapse;
+    font-size: 0.875rem;
+  }
+
+  th,
+  td {
+    text-align: left;
+    padding: 0.375rem;
+    border-bottom: 1px solid var(--divider);
+  }
+
+  th {
+    background: var(--header);
+    font-weight: 600;
+    padding-block: 0.5rem;
+    &:nth-child(2) {
+      width: 30%;
+    }
+    &:nth-child(n + 3) {
+      width: 5rem;
+    }
+  }
+
+  :is(th, td):nth-child(n + 3) {
+    text-align: center;
+  }
+  tbody tr:is(:hover, :focus-within) {
+    background: var(--highlight);
+  }
+
+  input[type="text"],
+  select {
+    min-height: 2rem;
+    padding: 0.25rem 0.5rem;
+  }
+
+  .switch {
+    justify-content: center;
+    min-height: 2rem;
+    cursor: pointer;
+  }
+
+  label:not(.switch),
+  .switch span {
+    display: none;
+  }
+
+  &__actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.5rem 1rem;
+  }
+}
+
+// Keep the same controls, reading order and table semantics on narrow panels.
+@container (max-width: 34rem) {
+  .interface-rules {
+    .panel__body {
+      padding: 0.625rem;
+    }
+    table,
+    tbody {
+      display: block;
+    }
+    thead {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+
+    tbody tr {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: center;
+      padding: 0.5rem 0;
+      gap: 0.5rem;
+      border-top: 1px solid var(--divider);
+    }
+
+    td {
+      min-width: 0;
+      border: 0;
+      padding: 0;
+      &:nth-child(-n + 2) {
+        grid-column: 1 / -1;
+        display: grid;
+        grid-template-columns: 4.5rem minmax(0, 1fr);
+        align-items: center;
+      }
+    }
+
+    .switch {
+      justify-content: start;
+    }
+    label:not(.switch),
+    .switch span {
+      display: inline;
+    }
+  }
+}

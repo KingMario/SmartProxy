@@ -27,6 +27,9 @@ func setupAPIHandlers(p *ProxyServer) {
 	registerAPI(http.DefaultServeMux, p)
 }
 func registerAPI(mux *http.ServeMux, p *ProxyServer) {
+	if !p.serviceMode && credentialManager != "" {
+		mux.Handle("/api/diagnostics", newDiagnostics(p))
+	}
 	mux.HandleFunc("/api/connections", p.handleConnections)
 	mux.HandleFunc("/api/portal/check", p.handlePortalCheck)
 	mux.HandleFunc("/api/quality", p.handleQuality)
@@ -107,6 +110,7 @@ func registerAPI(mux *http.ServeMux, p *ProxyServer) {
 			"portal":              p.portalView(),
 			"connectionMonitor":   connectionMonitorSupported,
 			"qualityMonitor":      true,
+			"credentialManager":   desktopManager(p),
 			"port":                p.Config.Port,
 			"httpProxyPort":       p.httpProxyPort,
 			"httpProxyIface":      p.Config.HTTPProxyIface,

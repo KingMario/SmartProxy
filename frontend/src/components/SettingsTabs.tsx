@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 type SettingsSection = {
   id: string;
   label: string;
-  content: ReactNode;
+  content: ReactNode | ((active: boolean) => ReactNode);
   activeOnly?: boolean;
 };
 
@@ -107,7 +107,10 @@ function SettingsTabs({ sections }: { sections: SettingsSection[] }) {
             }}
             role="tabpanel"
           >
-            {(!section.activeOnly || index === activeIndex) && section.content}
+            {(!section.activeOnly || index === activeIndex) &&
+              (typeof section.content === "function"
+                ? section.content(index === activeIndex)
+                : section.content)}
           </div>
         ))}
       </div>

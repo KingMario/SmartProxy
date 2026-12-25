@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import "./App.scss";
 
 import AppHeader from "./components/AppHeader";
+import Diagnostics from "./components/Diagnostics";
 import InterfaceRules from "./components/InterfaceRules";
 import ConnectionsPanel from "./components/ConnectionsPanel";
 import QualityPanel from "./components/QualityPanel";
@@ -585,6 +586,30 @@ function App() {
                         label: "Network Quality",
                         activeOnly: true,
                         content: <QualityPanel />,
+                      },
+                    ]
+                  : []),
+                ...(status.credentialManager && automatic !== null && !isLoading
+                  ? [
+                      {
+                        id: "diagnostics",
+                        label: "Diagnostics",
+                        content: (active: boolean) => (
+                          <Diagnostics
+                            active={active}
+                            manager={status.credentialManager!}
+                            rules={form.interfaceRules ?? []}
+                            stage={(rules) => {
+                              setField("interfaceRules", rules);
+                              window.location.hash = "rules";
+                              setToast({
+                                kind: "success",
+                                message:
+                                  "Draft updated. Review and Save to apply to new connections.",
+                              });
+                            }}
+                          />
+                        ),
                       },
                     ]
                   : []),
