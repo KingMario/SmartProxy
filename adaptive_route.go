@@ -12,14 +12,16 @@ func (h *routeHistory) chooseAlternative(epoch *networkEpoch, now time.Time, key
 		return false, false
 	}
 	for _, p := range epoch.profiles {
-		if p.Name == route.alternative && p.Kind != "Virtual" {
+		if p.Name == route.alternative && (epoch.paths.alternative == p.Name || p.Kind != "Virtual") {
 			allowed = true
 		}
 	}
 	if !allowed {
 		return false, false
 	}
+	var latestPrimary, latestOther historyStats
 	var recent []historyBucket
+	var primaryTLS, alternativeTLS tlsEvidence
 	h.mu.Lock()
 	if h.current.Load() != epoch {
 		h.mu.Unlock()
@@ -35,11 +37,35 @@ func (h *routeHistory) chooseAlternative(epoch *networkEpoch, now time.Time, key
 					h.mu.Unlock()
 					return true, false
 				}
+				if name == route.alternative && stats.LastSeen.After(latestOther.LastSeen) {
+					latestOther = stats
+				}
+				if name == route.iface && stats.LastSeen.After(latestPrimary.LastSeen) {
+					latestPrimary = stats
+				}
+				if name == route.alternative {
+					alternativeTLS.merge(stats.tlsEvidence)
+				} else {
+					primaryTLS.merge(stats.tlsEvidence)
+				}
 				recent = append(recent, historyBucket{idx, stats})
 			}
 		}
 	}
 	h.mu.Unlock()
+	// A repeated handshake failure can justify trying the other path even
+	// without prior TCP samples there. Never replay the current tunnel.
+	if alternativeTLS.degraded(now) {
+		return true, false
+	}
+	if primaryTLS.degraded(now) {
+		return true, true
+	}
+	// Give a successful fallback a short head start before there are
+	// enough samples for the long-term latency comparison.
+	if epoch.paths.alternative == route.alternative && latestPrimary.LastFailed && now.Sub(latestPrimary.LastSeen) < 5*time.Minute && !latestOther.LastFailed && latestOther.Success > 0 && latestOther.LastSeen.After(latestPrimary.LastSeen) {
+		return true, true
+	}
 	advice := analyzeRoutes(now, epoch.profiles, recent).Advice
 	return true, len(advice) == 1 && advice[0].Best.Route == route.alternative
 }
@@ -57,6 +83,7 @@ func (p *ProxyServer) adaptiveDial(entry, host, target string, route outboundRou
 	if prefer && h.epoch() == epoch {
 		route.iface, other = other, route.iface
 	}
+	trace.shortAttempt = p.zeroConfig && allowed
 	conn, err := dial(host, target, route, trace)
 	if !allowed || err == nil || err == errProxyLoop || trace.route == "System" || h.epoch() != epoch {
 		return conn, err, route.iface == route.alternative

@@ -26,9 +26,7 @@ func classifyAdapter(name, description string, ifType uint32) adapterProfile {
 	}
 	kind := "Other"
 	switch {
-	case has("atrust", "anyconnect", "globalprotect", "forticlient", "pulse secure", "zscaler"):
-		kind = "Enterprise tunnel"
-	case has("vpn", "wireguard", "wintun", "tailscale", "tap-windows", "zerotier", "tunnel") || strings.HasPrefix(n, "utun") || strings.HasPrefix(n, "tun") || ifType == 131 || ifType == 23:
+	case has("vpn", "tap-", "tunnel", "vnic") || strings.HasPrefix(n, "utun") || strings.HasPrefix(n, "tun") || ifType == 131 || ifType == 23:
 		kind = "VPN / tunnel"
 	case has("virtual", "vmware", "vethernet", "hyper-v", "docker", "bridge", "vbox", "vmnet"):
 		kind = "Virtual"
@@ -43,6 +41,9 @@ func classifyAdapter(name, description string, ifType uint32) adapterProfile {
 }
 
 type routeInsights struct {
+	Alternative string           `json:"alternative,omitempty"`
+	VPNEnabled  bool             `json:"vpnEnabled"`
+	VPNExit     string           `json:"vpnExit,omitempty"`
 	Comparable  int              `json:"comparable"`
 	Adapters    []adapterProfile `json:"adapters"`
 	Advice      []routeAdvice    `json:"advice,omitempty"`
@@ -60,7 +61,7 @@ type tunnelPath struct {
 
 // A process and its local source address are observable. The inner request
 // carried by a multiplexed tunnel is not, so don't attach this to a target.
-func tunnelPaths(rows []observedConnection, profiles []adapterProfile) []tunnelPath {
+func tunnelPaths(rows []observedConnection, profiles []adapterProfile, topology routeTopology) []tunnelPath {
 	kinds := map[string]string{}
 	for _, p := range profiles {
 		kinds[p.Name] = p.Kind
@@ -72,19 +73,17 @@ func tunnelPaths(rows []observedConnection, profiles []adapterProfile) []tunnelP
 			continue
 		}
 		remote, err := netip.ParseAddrPort(r.Remote)
-		if err != nil || !remote.Addr().Unmap().IsGlobalUnicast() || remote.Addr().Unmap().IsPrivate() {
+		if err != nil || !publicVPNAddress(remote.Addr()) {
 			continue
 		}
-		app := strings.TrimSuffix(strings.ToLower(r.App), ".exe")
-		switch app {
-		case "atrustxtunnel", "openvpn", "wireguard", "tailscaled", "vpnagent", "pangps", "fortisslvpn", "zerotier-one_x64":
+		if !r.Excluded && topology.hosts[remote.Addr().Unmap().String()] != "" {
 			groups[key{r.App, r.Remote, r.Adapter}]++
 		}
 	}
 	var paths []tunnelPath
 	for k, count := range groups {
-		kind := kinds[k.adapter]
-		paths = append(paths, tunnelPath{k.app, k.remote, k.adapter, kind == "VPN / tunnel" || kind == "Enterprise tunnel", count})
+
+		paths = append(paths, tunnelPath{k.app, k.remote, k.adapter, k.adapter == topology.alternative, count})
 	}
 	sort.Slice(paths, func(i, j int) bool {
 		a, b := paths[i], paths[j]
@@ -140,12 +139,13 @@ func analyzeRoutes(now time.Time, profiles []adapterProfile, buckets []historyBu
 		a := totals[k]
 		a.Attempts += b.Attempts
 		a.Success += b.Success
+		a.merge(b.tlsEvidence)
 		a.SetupTotal += b.SetupTotal
 		totals[k] = a
 	}
 	groups := map[qualityKey][]routeCandidate{}
 	for k, a := range totals {
-		if a.Attempts < 5 {
+		if a.Attempts < 5 || a.degraded(now) {
 			continue
 		}
 		c := routeCandidate{Route: k.Route, Attempts: a.Attempts, Success: a.Success}

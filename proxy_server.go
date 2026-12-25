@@ -10,6 +10,8 @@ import (
 )
 
 type ProxyServer struct {
+	portalWake          chan struct{}
+	zeroConfig          bool // immutable after construction
 	quality             qualityLog
 	traffic             trafficSampler
 	sessions            sync.Map // client TCP endpoints -> live proxySession
@@ -53,7 +55,10 @@ func (p *ProxyServer) clearLogs() {
 }
 
 func (p *ProxyServer) Start() error {
-	systemProxy := detectSystemProxy()
+	var systemProxy string
+	if !p.zeroConfig {
+		systemProxy = detectSystemProxy()
+	}
 	ignoredConfiguredGFWProxy := false
 
 	p.mu.Lock()
@@ -85,7 +90,9 @@ func (p *ProxyServer) Start() error {
 		p.onStatusChange(true)
 	}
 
-	p.loadGFWList()
+	if !p.zeroConfig {
+		p.loadGFWList()
+	}
 	p.addLog(fmt.Sprintf("SOCKS5 Proxy started on 0.0.0.0:%d", p.Config.Port))
 
 	go func() {
@@ -190,6 +197,12 @@ func (p *ProxyServer) handleConnection(client net.Conn) {
 }
 
 func relayTunnel(client net.Conn, reader io.Reader, remote net.Conn, meter *transferMeter) {
+	var downstream io.Reader = remote
+	if meter.reportTLS != nil {
+		obs := &tlsObserver{report: meter.reportTLS}
+		reader = observedReader{reader, obs, true}
+		downstream = observedReader{remote, obs, false}
+	}
 	var up, down int64
 	var wg sync.WaitGroup
 	wg.Add(2)
@@ -202,7 +215,7 @@ func relayTunnel(client net.Conn, reader io.Reader, remote net.Conn, meter *tran
 	}()
 	go func() {
 		defer wg.Done()
-		down, _ = io.Copy(countWriter{client, &meter.downloaded}, remote)
+		down, _ = io.Copy(countWriter{client, &meter.downloaded}, downstream)
 		if tcp, ok := client.(*net.TCPConn); ok {
 			tcp.CloseWrite()
 		}

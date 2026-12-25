@@ -99,7 +99,11 @@ func (p *ProxyServer) dialRoute(host, targetAddr string, route outboundRoute, tr
 		p.addLog(fmt.Sprintf("[DIR] %s -> Interface %s", targetAddr, targetIface))
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	budget := 15 * time.Second
+	if trace.shortAttempt {
+		budget = 4 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), budget)
 	defer cancel()
 	conn, err := p.dialResolved(ctx, targetAddr, route, info, verbose, trace)
 	if err != nil && targetIface != "" && isInterfaceError(err) {
@@ -135,7 +139,23 @@ func (p *ProxyServer) dialResolved(ctx context.Context, targetAddr string, route
 		return dialWithInterfaceContext(ctx, targetAddr, info)
 	}
 	doneDNS := trace.startDNS()
-	ips, err := p.dnsResolver().lookup(ctx, host, route, info)
+	var ips []string
+	if p.zeroConfig && route.iface != "" {
+		// Allow split DNS to resolve private names before querying the physical NIC.
+		if trace.epoch != nil && (len(trace.epoch.paths.split) > 0 || len(trace.epoch.paths.hosts) > 0) {
+			var resolved []string
+			resolved, err = p.dnsResolver().lookup(ctx, host, outboundRoute{}, interfaceInfo{})
+			ips = internalAnswers(resolved, trace.epoch.paths)
+			if err != nil {
+				trace.route = "System"
+			}
+		}
+		if err == nil && len(ips) == 0 {
+			ips, err = p.lookupFixedDNS(ctx, host, info, Config{})
+		}
+	} else {
+		ips, err = p.dnsResolver().lookup(ctx, host, route, info)
+	}
 	doneDNS()
 	if err != nil {
 		p.addLog(fmt.Sprintf("[DNS] %s via interface %s: %v", host, route.iface, err))
@@ -158,11 +178,13 @@ func (p *ProxyServer) dialResolved(ctx context.Context, targetAddr string, route
 			attempt, cancel = context.WithTimeout(ctx, timeout)
 		}
 		trace.route = route.iface
-		if usesSystemRoute(ip) {
+		binding := info
+		if usesSystemRoute(ip) || (p.zeroConfig && (internalIP(ip) || (trace.epoch != nil && trace.epoch.paths.specific(ip)))) {
+			binding = interfaceInfo{}
 			trace.route = "System"
 		}
 		done := trace.startTCP()
-		conn, err := dialResolvedIP(attempt, ip, port, info)
+		conn, err := dialResolvedIP(attempt, ip, port, binding)
 		done()
 		cancel()
 		if err == nil {

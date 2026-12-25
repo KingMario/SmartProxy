@@ -9,6 +9,10 @@ import (
 )
 
 func networkAttributes() ([]string, []adapterProfile, error) {
+	return inspectAdapters(nil)
+}
+
+func inspectAdapters(visit func(*windows.IpAdapterAddresses, string)) ([]string, []adapterProfile, error) {
 	var profiles []adapterProfile
 	size := uint32(16384)
 	for range 4 {
@@ -38,6 +42,9 @@ func networkAttributes() ([]string, []adapterProfile, error) {
 			}
 			if !active {
 				continue
+			}
+			if visit != nil {
+				visit(a, name)
 			}
 			profiles = append(profiles, classifyAdapter(name, windows.UTF16PtrToString(a.Description), a.IfType))
 			parts = append(parts, fmt.Sprintf("%s net %v metric %d", name, a.NetworkGuid, a.Ipv4Metric))

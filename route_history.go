@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"runtime"
+
 	"sort"
 	"sync"
 	"sync/atomic"
@@ -23,6 +23,9 @@ const (
 )
 
 type networkEpoch struct {
+	portal   *portalState
+	paths    routeTopology
+	physical string
 	id       string
 	profiles []adapterProfile
 }
@@ -38,6 +41,8 @@ type historyIndex struct {
 }
 
 type historyStats struct {
+	tlsCounts
+	tlsEvidence
 	Attempts   uint64        `json:"attempts"`
 	Success    uint64        `json:"success"`
 	Timeouts   uint64        `json:"timeouts"`
@@ -45,6 +50,7 @@ type historyStats struct {
 	SetupTotal time.Duration `json:"setupNs"`
 	DNSTotal   time.Duration `json:"dnsNs"`
 	TCPTotal   time.Duration `json:"tcpNs"`
+	LastFailed bool          `json:"lastFailed,omitempty"`
 	LastSeen   time.Time     `json:"lastSeen"`
 }
 
@@ -126,6 +132,7 @@ func (h *routeHistory) learn(epoch *networkEpoch, s qualitySample) {
 	a.Attempts++
 	if s.at.After(a.LastSeen) {
 		a.LastSeen = s.at.UTC()
+		a.LastFailed = s.failure != ""
 	}
 	if s.failure == "" {
 		a.Success++
@@ -184,6 +191,8 @@ func (h *routeHistory) view(now time.Time, requested string) historyView {
 			r = &historyRow{historyKey: b.historyKey}
 			groups[b.historyKey] = r
 		}
+		r.TLSLikely += b.TLSLikely
+		r.TLSFailed += b.TLSFailed
 		r.Attempts += b.Attempts
 		r.Success += b.Success
 		r.Timeouts += b.Timeouts
@@ -228,7 +237,7 @@ func (h *routeHistory) load(now time.Time) error {
 	for _, b := range file.Buckets {
 		if len(b.Environment) != 16 || qualityTarget(b.Target) != b.Target || b.Target == "Unknown" ||
 			b.Hour != b.LastSeen.Unix()/3600 || b.Attempts == 0 || b.Success > b.Attempts ||
-			b.Timeouts > b.Attempts-b.Success || b.DNSCount > b.Success ||
+			b.TLSLikely > b.Success || b.TLSFailed > b.Success-b.TLSLikely || b.Timeouts > b.Attempts-b.Success || b.DNSCount > b.Success ||
 			b.SetupTotal < 0 || b.TCPTotal < 0 || b.DNSTotal < 0 {
 			return errors.New("invalid route history bucket")
 		}
@@ -298,7 +307,8 @@ func (h *routeHistory) clear() error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if e := h.epoch(); e != nil {
-		h.current.CompareAndSwap(e, &networkEpoch{id: e.id, profiles: e.profiles})
+		fresh := *e
+		h.current.CompareAndSwap(e, &fresh)
 	}
 	clear(h.buckets)
 	h.dirty, h.unreadable = false, false
@@ -330,12 +340,21 @@ func (p *ProxyServer) handleHistory(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	v := h.view(time.Now(), r.URL.Query().Get("environment"))
-	if v.Insights != nil && runtime.GOOS == "windows" {
+	if v.Insights != nil && connectionMonitorSupported {
+		v.Insights.VPNEnabled = p.zeroConfig
+		e := h.epoch()
+		if e == nil || e.id != v.Current {
+			v.Insights.Unavailable = true
+			json.NewEncoder(w).Encode(v)
+			return
+		}
+		v.Insights.VPNExit = e.physical
+		v.Insights.Alternative = e.paths.alternative
 		rows, err := p.connectionSnapshot()
 		if err != nil {
 			v.Insights.Unavailable = true
 		} else {
-			v.Insights.Tunnels = tunnelPaths(rows, v.Insights.Adapters)
+			v.Insights.Tunnels = tunnelPaths(rows, v.Insights.Adapters, e.paths)
 		}
 	}
 	json.NewEncoder(w).Encode(v)

@@ -45,41 +45,14 @@ func main() {
 
 	p := &ProxyServer{
 		configPath: *configPath,
-		Config: Config{
-			Port:           1080,
-			DefaultIface:   "en0",
-			GFWListURL:     filepath.Join(configDir, "gfwlist.txt"),
-			AutoStart:      true,
-			HTTPProxyIface: "en0",
-			GFWProxy:       "",
-		},
+		zeroConfig: true,
+		portalWake: make(chan struct{}, 1),
+		Config:     Config{Port: 1080, AutoStart: true},
 	}
-
-	// Ensure gfwlist.txt exists in configDir
-	gfwDest := filepath.Join(configDir, "gfwlist.txt")
-	if _, err := os.Stat(gfwDest); os.IsNotExist(err) {
-		execPath, _ := os.Executable()
-		searchPaths := []string{
-			filepath.Join(filepath.Dir(execPath), "gfwlist.txt"),
-			filepath.Join(filepath.Dir(execPath), "..", "Resources", "gfwlist.txt"),
-			"gfwlist.txt",
-		}
-		for _, sp := range searchPaths {
-			if data, err := os.ReadFile(sp); err == nil {
-				os.WriteFile(gfwDest, data, 0644)
-				break
-			}
-		}
-	}
-
 	if err := p.loadConfig(); err == nil {
 		log.Printf("[*] Loaded config from %s", *configPath)
 	} else {
 		log.Printf("Failed to load config: %v", err)
-		if !os.IsNotExist(err) {
-			// Never assume plaintext DNS is allowed when the saved mode is unreadable.
-			p.Config.HTTPProxyIface = ""
-		}
 	}
 
 	historyPath := filepath.Join(configDir, "route-history.json")
@@ -90,6 +63,8 @@ func main() {
 	defer stopHistory()
 	stopInterfaceMonitor := p.startInterfaceMonitor()
 	defer stopInterfaceMonitor()
+	stopPortal := p.startPortalMonitor(p.probePortal)
+	defer stopPortal()
 
 	if err := p.startHTTPProxy(); err != nil {
 		log.Fatalf("Failed to start HTTP proxy: %v", err)
@@ -97,12 +72,6 @@ func main() {
 	if err := p.startDirectHTTPProxy(); err != nil {
 		log.Fatalf("Failed to start fixed-interface HTTP proxy: %v", err)
 	}
-
-	go func() {
-		if _, err := p.updateGFWListOnStartup(); err != nil {
-			p.addLog(fmt.Sprintf("Failed to update GFWList on startup: %v", err))
-		}
-	}()
 
 	if p.Config.AutoStart {
 		go p.Start()

@@ -27,11 +27,12 @@ type qualityKey struct {
 
 // One trace per logical dial. Retries add time, never extra outcomes.
 type dialTrace struct {
-	epoch    *networkEpoch
-	route    string
-	dns, tcp time.Duration
-	hasDNS   bool
-	stage    string
+	shortAttempt bool
+	epoch        *networkEpoch
+	route        string
+	dns, tcp     time.Duration
+	hasDNS       bool
+	stage        string
 }
 
 func (d *dialTrace) startDNS() func() {
@@ -53,6 +54,10 @@ type transferTotals struct {
 }
 
 type transferMeter struct {
+	portal               *portalState
+	pendingHTTP          func()
+	tlsResult            atomic.Int32
+	reportTLS            func(int32)
 	uploaded, downloaded atomic.Int64
 	started              time.Time
 	result               atomic.Pointer[transferTotals]
@@ -98,6 +103,12 @@ func qualityTarget(target string) string {
 
 func (q *qualityLog) record(start time.Time, key qualityKey, d dialTrace, conn net.Conn, err error) *transferMeter {
 	now := time.Now()
+	if key.Rule == "Captive portal" || d.epoch.quarantine(d.route) {
+		if err != nil {
+			return nil
+		}
+		return &transferMeter{started: now}
+	}
 	key.Target = qualityTarget(key.Target)
 	key.Route = d.route
 	if key.Route == "" {
@@ -117,8 +128,28 @@ func (q *qualityLog) record(start time.Time, key qualityKey, d dialTrace, conn n
 		}
 		s.meter = &transferMeter{started: now}
 	}
-	q.add(s)
-	q.history.learn(d.epoch, s)
+	if s.meter != nil {
+		m := s.meter
+		epoch := d.epoch
+		m.reportTLS = func(result int32) {
+			m.tlsResult.Store(result)
+			if epoch != nil && !epoch.quarantine(key.Route) {
+				q.history.observeTLS(epoch, historyIndex{historyKey{epoch.id, key}, now.Unix() / 3600}, result, time.Now())
+			}
+		}
+	}
+	// A successful TCP connection may still deliver a portal interception.
+	if s.meter != nil && d.epoch != nil && d.epoch.portal != nil && key.Route == d.epoch.physical && (key.Entry == "HTTP" || key.Entry == "Fixed HTTP") {
+		s.meter.pendingHTTP = func() {
+			if !d.epoch.quarantine(key.Route) {
+				q.add(s)
+				q.history.learn(d.epoch, s)
+			}
+		}
+	} else {
+		q.add(s)
+		q.history.learn(d.epoch, s)
+	}
 	return s.meter
 }
 
@@ -134,6 +165,7 @@ func (q *qualityLog) add(s qualitySample) {
 }
 
 type qualityRow struct {
+	tlsCounts
 	qualityKey
 	Attempts        int            `json:"attempts"`
 	Success         int            `json:"success"`
@@ -195,6 +227,7 @@ func (q *qualityLog) snapshot(now time.Time) []qualityRow {
 			r.DNSCount++
 			r.DNSMs += ms(s.dns)
 		}
+		r.count(s.meter.tlsResult.Load())
 		if t := s.meter.result.Load(); t != nil {
 			r.Completed++
 			r.Uploaded += t.up

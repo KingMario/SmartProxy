@@ -39,7 +39,10 @@ const baseConfig: ConfigResponse = {
   verboseLog: false,
 };
 
-function setupMocks(configOverride?: Partial<ConfigResponse>, interfaces: NetworkInterface[] = []) {
+function setupMocks(
+  configOverride?: Partial<ConfigResponse>,
+  interfaces: NetworkInterface[] = [],
+) {
   const config = { ...baseConfig, ...configOverride };
   mockFetchJson.mockImplementation((url: string) => {
     if (url === "/api/interfaces") return Promise.resolve(interfaces);
@@ -59,7 +62,9 @@ const user = userEvent.setup({ delay: null });
 async function renderApp() {
   render(<App />);
   // Wait for initial data load to settle
-  await waitFor(() => expect(screen.getByLabelText("SOCKS5 Port")).toBeEnabled());
+  await waitFor(() =>
+    expect(screen.getByLabelText("SOCKS5 Port")).toBeEnabled(),
+  );
 }
 
 describe("App", () => {
@@ -71,12 +76,48 @@ describe("App", () => {
     vi.clearAllMocks();
   });
 
+  it("keeps a network sign-in notice across tabs and requests a local recheck", async () => {
+    setupMocks({ zeroConfig: true, vpnProtectionSupported: true });
+    const fallback = mockFetchJson.getMockImplementation() as typeof fetchJson;
+    mockFetchJson.mockImplementation((url: string, init?: RequestInit) => {
+      if (url === "/api/status")
+        return Promise.resolve({
+          running: true,
+          connectionMonitor: true,
+          portal: { state: "captive", interface: "WLAN" },
+        });
+      if (url === "/api/portal/check") return Promise.resolve(true);
+      if (url === "/api/connections") return new Promise(() => {});
+      return fallback(url, init);
+    });
+    await renderApp();
+    expect(await screen.findByText(/Network sign-in/)).toHaveTextContent(
+      "WLAN",
+    );
+    await user.click(screen.getByRole("tab", { name: "Connections" }));
+    await user.click(screen.getByRole("button", { name: "Check again" }));
+    expect(mockFetchJson).toHaveBeenCalledWith("/api/portal/check", {
+      method: "POST",
+      headers: { "X-SmartProxy-Observe": "1" },
+    });
+  });
+
+  it("shows automatic routing without legacy controls", async () => {
+    setupMocks({ zeroConfig: true, vpnProtectionSupported: true });
+    await renderApp();
+    expect(await screen.findByText("VPN Connection Protection")).toBeVisible();
+    expect(screen.queryByRole("tab", { name: "Routing Rules" })).toBeNull();
+    expect(screen.queryByText(/Auto-update GFWList/)).toBeNull();
+  });
   // ── Initial render ────────────────────────────────────────────────────────
   it("only reads Windows connections while the Connections tab is active", async () => {
     const fallback = mockFetchJson.getMockImplementation() as typeof fetchJson;
-    const observe = vi.fn<(init?: RequestInit) => Promise<unknown>>(() => new Promise(() => {}));
+    const observe = vi.fn<(init?: RequestInit) => Promise<unknown>>(
+      () => new Promise(() => {}),
+    );
     mockFetchJson.mockImplementation((url: string, init?: RequestInit) => {
-      if (url === "/api/status") return Promise.resolve({ running: true, connectionMonitor: true });
+      if (url === "/api/status")
+        return Promise.resolve({ running: true, connectionMonitor: true });
       if (url === "/api/connections") return observe(init);
       return fallback(url, init);
     });
@@ -91,12 +132,14 @@ describe("App", () => {
   it("waits for a status request to settle before polling again and aborts on unmount", async () => {
     vi.useFakeTimers();
     let rejectFirst!: (error: Error) => void;
-    const first = new Promise<never>((_, reject) => { rejectFirst = reject; });
+    const first = new Promise<never>((_, reject) => {
+      rejectFirst = reject;
+    });
     let resolveSecond!: (status: unknown) => void;
-    const second = new Promise<unknown>((resolve) => { resolveSecond = resolve; });
-    const poll = vi.fn()
-      .mockReturnValueOnce(first)
-      .mockReturnValueOnce(second);
+    const second = new Promise<unknown>((resolve) => {
+      resolveSecond = resolve;
+    });
+    const poll = vi.fn().mockReturnValueOnce(first).mockReturnValueOnce(second);
     const fetch = mockFetchJson.getMockImplementation() as typeof fetchJson;
     mockFetchJson.mockImplementation((url, init) =>
       url === "/api/status" ? poll(init) : fetch(url, init),
@@ -116,7 +159,9 @@ describe("App", () => {
       expect(signal.aborted).toBe(false);
       unmount();
       expect(signal.aborted).toBe(true);
-      await act(async () => resolveSecond({ running: false, logs: [], port: 1080 }));
+      await act(async () =>
+        resolveSecond({ running: false, logs: [], port: 1080 }),
+      );
       await act(() => vi.advanceTimersByTimeAsync(3000));
       expect(poll).toHaveBeenCalledTimes(2);
     } finally {
@@ -378,11 +423,15 @@ describe("App", () => {
 
   it("defaults to General and keeps logs visible while switching sections", async () => {
     await renderApp();
-    expect(screen.getByRole("tab", { name: "General", selected: true })).toBeVisible();
+    expect(
+      screen.getByRole("tab", { name: "General", selected: true }),
+    ).toBeVisible();
     for (const tab of screen.getAllByRole("tab")) {
       await user.click(tab);
       expect(screen.getAllByRole("tabpanel")).toHaveLength(1);
-      expect(screen.getByRole("tabpanel", { name: tab.textContent! })).toBeVisible();
+      expect(
+        screen.getByRole("tabpanel", { name: tab.textContent! }),
+      ).toBeVisible();
       expect(screen.getByRole("log")).toBeVisible();
       expect(screen.getByLabelText("Save")).toBeVisible();
     }
@@ -403,14 +452,23 @@ describe("App", () => {
     await user.click(summary);
     expect(summary.closest("details")).toHaveAttribute("open");
     expect(screen.getByText("internal.example")).toBeVisible();
-    expect(screen.getByLabelText("Company Interface (Company VPN)")).toHaveValue("aTrust");
-    expect(screen.getByLabelText("Company DNS")).toHaveValue(company.companyDNS);
-    expect(screen.getByLabelText("Company DNS bootstrap IPs")).toHaveValue("192.168.3.53");
+    expect(
+      screen.getByLabelText("Company Interface (Company VPN)"),
+    ).toHaveValue("aTrust");
+    expect(screen.getByLabelText("Company DNS")).toHaveValue(
+      company.companyDNS,
+    );
+    expect(screen.getByLabelText("Company DNS bootstrap IPs")).toHaveValue(
+      "192.168.3.53",
+    );
     await user.click(summary);
     await user.click(screen.getByRole("tab", { name: "General" }));
     await user.click(screen.getByLabelText(/auto-start proxy/i));
     await user.click(screen.getByLabelText("Save"));
-    expect(mockPost).toHaveBeenCalledWith("/api/config", expect.objectContaining(company));
+    expect(mockPost).toHaveBeenCalledWith(
+      "/api/config",
+      expect.objectContaining(company),
+    );
   });
 
   it("preserves edits across tabs and saves every section together", async () => {
@@ -420,16 +478,24 @@ describe("App", () => {
     await user.clear(screen.getByLabelText("SOCKS5 Port"));
     await user.type(screen.getByLabelText("SOCKS5 Port"), "9090");
     await user.click(screen.getByText("Advanced Company Routing"));
-    await user.type(screen.getByLabelText("Company Domains"), "example.test{Enter}");
+    await user.type(
+      screen.getByLabelText("Company Domains"),
+      "example.test{Enter}",
+    );
     await user.click(screen.getByRole("tab", { name: "Network & DNS" }));
     expect(screen.getByLabelText("SOCKS5 Port")).toHaveValue(9090);
     await user.click(screen.getByRole("tab", { name: "General" }));
     expect(screen.getByLabelText(/auto-start proxy/i)).toBeChecked();
     expect(mockPost).not.toHaveBeenCalled();
     await user.click(screen.getByLabelText("Save"));
-    expect(mockPost).toHaveBeenCalledWith("/api/config", expect.objectContaining({
-      port: 9090, autoStart: true, companyDomains: ["example.test"],
-    }));
+    expect(mockPost).toHaveBeenCalledWith(
+      "/api/config",
+      expect.objectContaining({
+        port: 9090,
+        autoStart: true,
+        companyDomains: ["example.test"],
+      }),
+    );
   });
 
   it("selects the matching tab when find-in-page reveals a hidden section", async () => {
@@ -438,16 +504,23 @@ describe("App", () => {
     const panel = document.querySelector(`[aria-labelledby="${rulesTab.id}"]`)!;
     fireEvent(panel, new Event("beforematch"));
     expect(rulesTab).toHaveAttribute("aria-selected", "true");
-    expect(screen.getByRole("tabpanel", { name: "Routing Rules" })).toBeVisible();
+    expect(
+      screen.getByRole("tabpanel", { name: "Routing Rules" }),
+    ).toBeVisible();
     expect(screen.getAllByRole("tabpanel")).toHaveLength(1);
   });
 
   it("supports arrow, Home, End and Tab navigation with the focusgroup fallback", async () => {
     // jsdom has no layout: expose visibility to the real focusgroup polyfill.
-    const original = Object.getOwnPropertyDescriptor(Element.prototype, "checkVisibility");
+    const original = Object.getOwnPropertyDescriptor(
+      Element.prototype,
+      "checkVisibility",
+    );
     Object.defineProperty(Element.prototype, "checkVisibility", {
       configurable: true,
-      value(this: Element) { return !this.closest("[hidden]"); },
+      value(this: Element) {
+        return !this.closest("[hidden]");
+      },
     });
     try {
       await renderApp();
@@ -468,7 +541,8 @@ describe("App", () => {
       await user.tab();
       expect(screen.getByLabelText("Bypass Domains (Direct)")).toHaveFocus();
     } finally {
-      if (original) Object.defineProperty(Element.prototype, "checkVisibility", original);
+      if (original)
+        Object.defineProperty(Element.prototype, "checkVisibility", original);
       else Reflect.deleteProperty(Element.prototype, "checkVisibility");
     }
   });

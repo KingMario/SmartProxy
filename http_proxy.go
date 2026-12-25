@@ -68,6 +68,7 @@ func (p *ProxyServer) handleHTTPConnect(client net.Conn, reader io.Reader, targe
 		return
 	}
 	defer remote.Close()
+	meter.publishHTTP()
 	client.Write([]byte("HTTP/1.1 200 Connection Established\r\n\r\n"))
 	relayTunnel(client, reader, remote, meter)
 }
@@ -117,6 +118,7 @@ func (p *ProxyServer) handleHTTPConnectionWithDial(client net.Conn, dial httpPro
 	}
 	defer remote.Close()
 
+	defer meter.publishHTTP()
 	req.RequestURI = ""
 	req.URL.Scheme = ""
 	req.URL.Host = ""
@@ -134,7 +136,13 @@ func (p *ProxyServer) handleHTTPConnectionWithDial(client net.Conn, dial httpPro
 		req.Body.Close()
 	}
 
-	io.Copy(countWriter{client, &meter.downloaded}, remote)
+	var dst io.Writer = countWriter{client, &meter.downloaded}
+	if meter.portal != nil {
+		dst = &portalHeaderWriter{dst: dst, host: host, state: meter.portal, wake: p.requestPortalCheck, publish: meter.publishHTTP}
+	} else {
+		meter.publishHTTP()
+	}
+	io.Copy(dst, remote)
 }
 
 type countWriter struct {

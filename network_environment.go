@@ -52,6 +52,15 @@ func (p *ProxyServer) refreshEnvironment() {
 		h.current.CompareAndSwap(before, nil)
 		return
 	}
+	physical := chooseVPNExit(physicalExits())
+	routes := systemRoutes()
+	paths := discoverPaths(physical, routes)
+	if p.zeroConfig {
+		parts = append(parts, "automatic-v2 "+physical+" "+paths.alternative)
+		for _, r := range routes {
+			parts = append(parts, r.name+" "+r.prefix.String())
+		}
+	}
 	p.mu.RLock()
 	id := networkID(parts, p.Config)
 	p.mu.RUnlock()
@@ -59,7 +68,13 @@ func (p *ProxyServer) refreshEnvironment() {
 		return
 	}
 	// An intervening notification invalidates this snapshot and schedules another.
-	h.current.CompareAndSwap(before, &networkEpoch{id: id, profiles: profiles})
+	next := &networkEpoch{id: id, profiles: profiles, physical: physical, paths: paths}
+	if p.zeroConfig && physical != "" {
+		next.portal = &portalState{state: portalChecking}
+	}
+	if h.current.CompareAndSwap(before, next) {
+		p.requestPortalCheck()
+	}
 }
 
 func (p *ProxyServer) startRouteHistory(path string) func() {

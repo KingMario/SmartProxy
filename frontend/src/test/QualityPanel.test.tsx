@@ -51,11 +51,15 @@ describe("Network quality", () => {
   });
 
   it("weights summary by attempts and separates missing data from zero latency", async () => {
-    read.mockResolvedValue([success, failure]);
+    read.mockResolvedValue([
+      { ...success, tlsLikely: 2, tlsFailed: 1 },
+      failure,
+    ]);
     render(<QualityPanel />);
     expect(await screen.findByText("75%")).toBeVisible();
     fireEvent.click(screen.getByText("42 ms"));
     expect(screen.getByText("2.0 KiB/s")).toBeVisible();
+    expect(screen.getByText("2 / 1")).toBeVisible();
     fireEvent.click(screen.getByLabelText("With failures"));
     expect(screen.queryByText("42 ms")).toBeNull();
     fireEvent.click(screen.getByText("sample.test:443"));
@@ -99,6 +103,8 @@ describe("Network quality", () => {
   it("shows tunnel evidence and read-only suggestions for the current network", async () => {
     const best = { route: "Wi-Fi", success: 5, attempts: 5, meanNs: 18000000 };
     const insights = {
+      vpnEnabled: true,
+      vpnExit: "Wireless",
       comparable: 1,
       adapters: [{ name: "Wireless", kind: "Wi-Fi" }],
       tunnels: [
@@ -128,6 +134,9 @@ describe("Network quality", () => {
     render(<QualityPanel />);
     fireEvent.click(screen.getByRole("button", { name: "Route history" }));
     fireEvent.click(await screen.findByText("Possible VPN nesting"));
+    expect(
+      screen.getByText(/VPN Connection Protection · Wireless/),
+    ).toBeVisible();
     expect(screen.getByText(/aTrustXtunnel.exe/)).toBeVisible();
     fireEvent.click(screen.getByText(/Route suggestions/));
     expect(screen.getByText(/sample.test:443 → Wi-Fi/)).toBeVisible();
@@ -179,6 +188,7 @@ describe("Network quality", () => {
           dnsNs: 60000000,
           tcpNs: 84000000,
           stale: true,
+          tlsFailed: 1,
         },
       ],
     };
@@ -187,6 +197,8 @@ describe("Network quality", () => {
     fireEvent.click(screen.getByRole("button", { name: "Route history" }));
     expect(await screen.findByText("Stale")).toBeVisible();
     expect(screen.getByText("48 ms")).toBeVisible();
+    fireEvent.click(screen.getByText("48 ms"));
+    expect(screen.getByText("0 / 1")).toBeVisible();
     fireEvent.click(screen.getByLabelText(/Seen in the last/));
     expect(screen.queryByText("Stale")).toBeNull();
     read.mockResolvedValueOnce({

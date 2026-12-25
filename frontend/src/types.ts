@@ -4,6 +4,8 @@ export type NetworkInterface = {
 };
 
 export type ConfigResponse = {
+  zeroConfig?: boolean;
+  vpnProtectionSupported?: boolean;
   autoStart: boolean;
   autoUpdateGfwList: boolean;
   bypassDomains: string[];
@@ -57,6 +59,10 @@ export type FormState = {
 };
 
 export type StatusResponse = {
+  portal?: {
+    state: "captive" | "online" | "unknown" | "checking" | "no-exit";
+    interface?: string;
+  } | null;
   connectionMonitor?: boolean;
   qualityMonitor?: boolean;
   httpProxyIface?: string;

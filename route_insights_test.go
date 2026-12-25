@@ -12,7 +12,7 @@ func TestAdapterAndTunnelHints(t *testing.T) {
 		want       string
 	}{
 		{"office", "TAP-Windows Adapter", 6, "VPN / tunnel"},
-		{"office", "Sangfor aTrust VNIC", 6, "Enterprise tunnel"},
+		{"office", "Sangfor aTrust VNIC", 6, "VPN / tunnel"},
 		{"en0", "", 0, "LAN / Wi-Fi"}, {"utun4", "", 0, "VPN / tunnel"},
 		{"vEthernet", "Hyper-V", 6, "Virtual"}, {"w", "", 71, "Wi-Fi"},
 		{"lan", "", 6, "Ethernet"}, {"x", "", 0, "Other"},
@@ -25,10 +25,10 @@ func TestAdapterAndTunnelHints(t *testing.T) {
 		{App: "aTrustXtunnel.exe", Remote: "192.0.2.1:441", Adapter: "office"},
 		{App: "aTrustXtunnel.exe", Remote: "192.0.2.1:441", Adapter: "w"},
 		{App: "aTrustXtunnel.exe", Remote: "127.0.0.1:441", Adapter: "office"},
-		{App: "ordinary.exe", Remote: "192.0.2.1:441", Adapter: "office"},
+		{App: "ordinary.exe", Remote: "192.0.2.2:441", Adapter: "office"},
 		{App: "aTrustXtunnel.exe", Remote: "10.0.0.2:441", Adapter: "office"},
 	}
-	paths := tunnelPaths(append(rows, rows[0]), []adapterProfile{{"office", "VPN / tunnel"}, {"w", "Wi-Fi"}})
+	paths := tunnelPaths(append(rows, rows[0]), []adapterProfile{{"office", "VPN / tunnel"}, {"w", "Wi-Fi"}}, routeTopology{alternative: "office", hosts: map[string]string{"192.0.2.1": "w"}})
 	if len(paths) != 2 || !paths[0].Nested || paths[0].Count != 2 || paths[1].Nested {
 		t.Fatal(paths)
 	}

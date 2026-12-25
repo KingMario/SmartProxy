@@ -19,18 +19,32 @@ func (p *ProxyServer) dialDirectHTTP(host, target string, trace *dialTrace) (net
 	p.mu.RLock()
 	cfg := p.Config
 	p.mu.RUnlock()
+	if p.zeroConfig {
+		cfg = Config{VerboseLog: cfg.VerboseLog}
+		if trace.epoch != nil {
+			cfg.HTTPProxyIface = trace.epoch.physical
+		}
+	}
+	return p.dialBound(host, target, trace, cfg, "HTTP 17891")
+}
+
+func (p *ProxyServer) dialBound(host, target string, trace *dialTrace, cfg Config, label string) (net.Conn, error) {
 	iface, verbose := cfg.HTTPProxyIface, cfg.VerboseLog
 	trace.route = iface
 	if iface == "" {
 		trace.route = "Unconfigured"
+		trace.stage = "Interface"
+		if p.zeroConfig {
+			return nil, fmt.Errorf("%s: no unambiguous physical IPv4 exit", label)
+		}
 		return nil, fmt.Errorf("select an outgoing interface for HTTP port 17891")
 	}
 	info, err := p.resolveInterface(iface, true)
 	if err != nil {
-		return nil, fmt.Errorf("HTTP 17891 interface %q: %w", iface, err)
+		return nil, fmt.Errorf("%s interface %q: %w", label, iface, err)
 	}
 	if info.index <= 0 || net.ParseIP(info.ip).To4() == nil {
-		return nil, fmt.Errorf("HTTP 17891 interface %q has no IPv4 address", iface)
+		return nil, fmt.Errorf("%s interface %q has no IPv4 address", label, iface)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
@@ -58,7 +72,7 @@ func (p *ProxyServer) dialDirectHTTP(host, target string, trace *dialTrace) (net
 		attempt, stop := context.WithTimeout(ctx, time.Until(deadline)/time.Duration(len(ips)-i))
 		dialer := newInterfaceDialer(info, 15*time.Second)
 		trace.route = iface
-		if usesSystemRoute(ip) {
+		if usesSystemRoute(ip) && label != "Captive portal" {
 			trace.route = "System"
 			dialer = &net.Dialer{}
 		}
@@ -77,7 +91,7 @@ func (p *ProxyServer) dialDirectHTTP(host, target string, trace *dialTrace) (net
 			break
 		}
 	}
-	return nil, fmt.Errorf("HTTP 17891 connect %s on %q: %w", target, iface, errors.Join(failures...))
+	return nil, fmt.Errorf("%s connect %s on %q: %w", label, target, iface, errors.Join(failures...))
 }
 
 func (p *ProxyServer) lookupFixedDNS(ctx context.Context, host string, info interfaceInfo, cfg Config) ([]string, error) {

@@ -4,10 +4,8 @@
 
 ## 🌟 Key Features
 
-*   **Intelligent Routing**: Automatically routes traffic based on domain rules.
-    *   **Company Domains**: Routes specified corporate domains through your Company VPN interface.
-    *   **GFW List**: Automatically routes blocked domains (via `gfwlist.txt` + custom rules) through your Personal VPN interface.
-    *   **Direct/Bypass**: Keeps local and regular traffic on your default interface for maximum speed.
+*   **Automatic routing** uses active interfaces, OS routes and recent setup results. No domain list, VPN client name or manual interface assignment is required.
+*   **VPN Connection Protection** respects specific routes and starts unknown public destinations on the physical network when a unique exit is available. It runs as a normal user.
 *   **Modern Web GUI**: A clean, responsive Bootstrap-based control panel to manage settings and view real-time logs.
 *   **System Tray Integration**:
     *   Quick "Start/Stop" controls from the system tray.
@@ -98,27 +96,33 @@ The default selection follows the current network. Choose another saved
 network to inspect it separately. Groups are keyed by network fingerprint,
 host and port, proxy entry, rule and selected route. An attempt within the
 last 24 hours makes a group recent. Means include all retained successful
-setups, even when the last attempt failed. Suggestions are read-only unless you explicitly choose an alternative
-interface in **Network & DNS → Automatic routing alternative**. None (the
-default) keeps automatic routing disabled. This option permits both DNS and
-TCP on the alternative for Default domains over HTTP 17890 and SOCKS5.
-Company domains, bypass rules, GFW, literal IPs and fixed HTTP are excluded.
-No background probes run. A failed dial can try the other interface once
+setups, even when the last attempt failed. Automatic routing applies to HTTP 17890 and SOCKS5. A unique second exit needs a default route or two complementary IPv4 half-default routes. Interface names and process names do not select exits.
+No background site speed tests run. When a second path is available the initial setup budget is four seconds. A successful fallback following a failed primary setup gets a five-minute preference, subject to TLS and failure checks. A failed dial can try the other interface once
 before any payload is forwarded. Each dial is recorded separately. A clear
 recent advantage can put the alternative first on new connections. A failure
 on that interface in the current hour suppresses preference for that hour.
 Changing networks or clearing history invalidates the decision. System DNS
 and private IPs still follow the system route.
 
-* **Active interfaces** estimates the type of each active IPv4 adapter from
-  its name and, on Windows, its type and description. Windows also groups
-  established public IPv4 TCP connections of recognized tunnel processes
-  by peer and source interface. A tunnel process using a VPN interface
-  suggests possible nesting. It does not identify the tunnel carrying any
-  single request. These live observations are not added to the history file.
+* **TLS feedback** is passive for SOCKS5 and HTTP CONNECT tunnels. A
+  ClientHello followed by an early remote close or a clear server fatal
+  alert is negative evidence. A ServerHello followed by an exchange of
+  protected records suggests a completed handshake. Encrypted alerts can
+  resemble application data, so this is only an estimate. Client cancellations,
+  ambiguous traces and non-TLS streams do not train the TLS decision.
+  No application payload, certificates or keys are stored. No tunnel is
+  replayed. Two recent failures without recovery in ten minutes suppress a
+  route suggestion. For eligible Default traffic this can put the detected
+  alternative first on the next connection, even before five TCP samples.
+  When both paths are suspect the physical exit remains first. A
+  likely successful exchange resets the failure streak. TLS observations
+  appear separately in Live quality and Route history, leaving TCP setup
+  metrics unchanged.
+
+* **Active interfaces** shows the physical exit, alternative and live peers with explicit public host routes. A peer using the alternative may indicate nesting. Other services also use host routes. These observations do not identify a VPN client or prove which tunnel carried a given request.
 * **Route suggestions** compares active, non-virtual interface candidates
   in the current environment for the same host, port, entry and rule.
-  Only Default and GFW routes via HTTP or SOCKS5 qualify. The analysis
+  Only Default routes via HTTP or SOCKS5 qualify. The analysis
   uses hourly buckets starting within the last 24 hours and needs at
   least five attempts per candidate. The leading success rate must be
   at least 90%. When alternatives are within 10 percentage points, the
@@ -127,7 +131,7 @@ and private IPs still follow the system route.
   time. Fixed, system, upstream and company routes are excluded.
 
 * Network identification uses the active IPv4 interfaces, addresses, gateway
-  and resolver information, plus configured proxy and DNS settings. Only a
+  and resolver information, plus detected routes. Only a
   digest identifies the environment. A DHCP change can create a new group,
   and two networks with identical visible attributes can share one.
   Interface notifications trigger a refresh, with a one-minute periodic
@@ -224,37 +228,25 @@ Installer script location:
 2.  **Open Configuration**:
     *   Click the 🚀 icon in the system tray and select **Open Configuration**.
     *   Or, check the logs for the GUI URL (e.g., `http://127.0.0.1:54321`).
-3.  **Setup Interfaces**:
-    *   **Default Interface**: Your main internet connection (e.g., `en0`).
-    *   **GFW Interface**: Your personal VPN's virtual interface (e.g., `utun6`).
-    *   **Company Interface**: Your corporate VPN's interface (e.g., `utun7`).
+3. **Point applications at SmartProxy**. Use HTTP at `127.0.0.1:17890` or SOCKS5 with remote DNS at `127.0.0.1:1080`. HTTP `127.0.0.1:17891` uses the detected physical exit for public traffic and fails when no unique physical exit is available. Both HTTP listeners run independently of the SOCKS5 start/stop control.
+4. **General** retains the SOCKS5 port, auto-start and verbose logging. Old interface names, upstream proxies, domain lists, custom DNS and DoH settings are dormant. Existing JSON fields remain on disk for rollback. The application no longer updates GFWList at startup.
+5. Inspect **Connections** and **Network Quality → Route history** after a network change. Windows uses the IP Helper routing table and hardware flags. macOS reads hardware ports and the IPv4 routing table. If no physical exit is clear, ordinary traffic uses system routing.
 
-    On Windows, detection and outbound TCP connections bind both the source IPv4 address and the outgoing interface (`IP_UNICAST_IF`; `IPV6_UNICAST_IF` for IPv6 sockets). Socket binding errors stop the connection and are reported. Some company VPNs redirect connections through a local proxy: if strict binding fails with a ConnectEx address error, SmartProxy accepts that local redirect only when the Windows route for the destination selects the configured interface, checked before and after connecting, and the connected socket has a loopback source address. This prevents another VPN's source address from being mistaken for the company interface. Detection logs identify this local redirect path. Detection tests reachability (Google port 80, or the first company domain on port 80/443); it does not identify a VPN vendor or prove a unique physical path through VPN drivers.
+### VPN Connection Protection
 
-    On macOS and Windows, SmartProxy caches interface indices and IP addresses and subscribes to system network change notifications (macOS SystemConfiguration; Windows IP Helper interface and unicast address notifications). Notifications invalidate the cache immediately; consecutive notifications are coalesced for a background refresh. New connections use cached state when available. An unavailable interface is queried again on the next connection, and interface-related connection errors trigger a fresh lookup with at most one retry when the binding changes. Builds without an active observer query the interface for each connection.
+Public destinations start on a physical interface unless recent history favors an available alternative. Local and private destinations use the OS. When specific routes are present, automatic routing checks system DNS for private and specifically routed addresses before using the selected interface’s IPv4 DNS servers. A system DNS error during this check stops resolution. The fixed HTTP listener uses physical DNS directly.
 
-    VPNs can connect after SmartProxy starts or reconnect under the same interface name without restarting SmartProxy. If the configured interface cannot be found or queried, the connection fails. If the VPN's interface name changes, select its current name in settings. Existing connections must reconnect to use the current interface state.
+Public host routes through the physical interface keep their literal IP destinations off the alternative. Other specific routes stay under OS control. The proxy cannot reliably distinguish first-time VPN login requests from ordinary HTTPS. It does not modify routes or control direct TCP, UDP or kernel tunnels. Name-based rules and elevated helpers are unnecessary for this stage.
 
-4.  **Configure Rules**:
-    *   Add company domains to the **Company Domains** list.
-    *   Add custom blocked sites to **Extra GFW Domains**.
-    *   Hit **Save** (or `Cmd+S`) to apply changes immediately.
+### Captive portal protection
 
-5.  **Configure DNS per route**:
-    *   SOCKS clients must send hostnames (remote DNS / `socks5h`) for domain routing and DNS splitting. HTTP CONNECT hostnames use the same logic. Requests containing an IP address skip DNS resolution.
-    *   **Default DNS**, **GFW DNS**, and **Company DNS** accept an HTTPS DNS-over-HTTPS endpoint. DNS requests and destination connections use the same selected interface. An active GFW upstream proxy resolves its own destination names instead.
-    *   Leave a DNS field blank or set it to `system` to retain the OS resolver, including scoped company VPN DNS. Existing configurations keep this behavior until an endpoint is configured.
-    *   Optional **DNS bootstrap IPs** connect directly to the DNS service without first resolving its hostname through system DNS. HTTPS still validates the configured service hostname. Endpoints and bootstrap IPs are entirely user-configured; there are no website-specific DNS overrides.
-    *   These settings are stored as `defaultDNS` / `defaultDNSBootstrap`, `gfwDNS` / `gfwDNSBootstrap`, and `companyDNS` / `companyDNSBootstrap` in the user configuration. Bootstrap values are arrays of IP address strings.
-    *   DoH resolves IPv4 addresses, matching the current interface address selection. Results are cached up to their DNS TTL (at most five minutes), separately for each interface address, endpoint, and bootstrap configuration. Saving settings or receiving a network change clears the cache. A failed configured DNS query reports an error without silently using another route's DNS.
+On a network with one identifiable physical IPv4 exit, SmartProxy checks for sign-in requirements independently of route scoring. Windows reads the system web probe settings and respects disabled active probing. macOS uses the HTTPS CAPPORT API advertised by DHCP option 114 on port 443. Checks use the physical interface for DNS and TCP, without the system proxy, cookies or automatic redirects. A timeout or missing endpoint leaves access unconfirmed.
 
-6.  **Choose an HTTP proxy entry point**:
-    *   SmartProxy can be the system HTTP proxy. It excludes its own HTTP and SOCKS5 endpoints from upstream selection and blocks connections back to these listeners, including resolved local aliases. An indirect CONNECT loop is detected when the intermediate proxy preserves the Via header.
-    *   **17890 — Routing HTTP proxy**, shown under General Settings, follows the same Default, GFW, Company, bypass, and upstream proxy rules as SOCKS5.
-    *   **17891 — Fixed-interface HTTP proxy** uses the interface selected in its own panel (`httpProxyIface`), for both HTTP and HTTPS CONNECT. Domain rules, the GFW upstream proxy, route-specific DoH settings, and VPN local-redirect compatibility are not used. New requests use the current saved interface; existing tunnels keep their connection.
-    *   For local access to Feishu or JD Reading, select your Ethernet or Wi-Fi interface and point that app's HTTP proxy to `127.0.0.1:17891`. In the default TCP/UDP mode, DNS server IPs default to the selected adapter's Windows configuration or its scoped macOS resolver. Optional `httpProxyDNS` is an array of explicit IPv4 DNS server addresses. TCP and UDP DNS queries start together against the same server, both bound to the selected adapter and its source IPv4 address. The first valid IPv4 answer cancels the other query. If both fail or the shared three-second deadline expires, the proxy tries the next configured server. There is no fallback to the system resolver, another interface, or public DNS servers. Missing DNS settings or an unavailable interface produce HTTP 502 errors and logs.
-    *   To enable **DNS over HTTPS (DoH)** for 17891, select **Use DNS over HTTPS (DoH)** in **Fixed HTTP Proxy**, enter the resolver’s HTTPS URL and at least one matching Bootstrap IPv4 address, then save. For example, use `https://dns.alidns.com/dns-query` with `223.5.5.5, 223.6.6.6`. The settings are `httpProxyDoHEnabled`, `httpProxyDoH`, and `httpProxyDoHBootstrap`. The proxy connects directly to the supplied IPs on the selected interface and verifies the TLS certificate against the URL host. On a cache miss, the proxy queries all distinct Bootstrap IPs concurrently using separate HTTPS connection pools. The first validated IPv4 answer cancels the remaining queries. Errors and negative answers from one server leave the other queries running. If all IPs fail, the proxy returns HTTP 502 without plaintext DNS fallback. Turning off DoH restores the TCP/UDP settings.
-    *   The fixed-interface path currently resolves and connects over IPv4. Both HTTP proxies run for the application's lifetime, independently of the SOCKS start/stop control.
+Both systems also watch plain HTTP responses to local proxy clients on that exit. HTTP 511 or redirects from two distinct sites to the same third host within 30 seconds suggest a portal. A single ordinary website redirect is insufficient. Without an active endpoint, HTTPS-only traffic may leave a portal undetected.
+
+When prompted, complete sign-in yourself through the system network prompt. SmartProxy pins detected sign-in hosts and observed HTTP redirect targets to physical DNS and TCP across both HTTP listeners and SOCKS5. It does not submit credentials, inspect encrypted content or change OS routing. Physical and system path samples are excluded from learning during the initial check and sign-in. Portal pins stay in memory and expire after five minutes without fresh evidence or when the network changes.
+
+Checks run about every 15 seconds during sign-in and every two minutes when online. **Check again** requests an earlier check. A successful check releases protection and clears cached DNS. A bridged VM may need its own authentication. The host proxy only controls requests sent through it.
 
 ## 📝 License
 

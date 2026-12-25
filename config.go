@@ -39,8 +39,12 @@ type Config struct {
 
 func (p *ProxyServer) saveConfig() error {
 	p.mu.RLock()
-	data, err := json.MarshalIndent(p.Config, "", "  ")
+	cfg := p.Config
 	p.mu.RUnlock()
+	if p.zeroConfig {
+		return saveOperationalConfig(p.configPath, cfg)
+	}
+	data, err := json.MarshalIndent(cfg, "", "  ")
 	if err != nil {
 		return err
 	}
@@ -55,6 +59,9 @@ func (p *ProxyServer) loadConfig() error {
 	cfg := p.Config
 	if err := json.Unmarshal(data, &cfg); err != nil {
 		return err
+	}
+	if p.zeroConfig {
+		cfg = operationalConfig(cfg)
 	}
 	if err := validateDNSConfig(cfg); err != nil {
 		return fmt.Errorf("invalid DNS configuration: %w", err)

@@ -41,10 +41,18 @@ func (p *ProxyServer) proxyDial(client net.Conn, entry string) httpProxyDial {
 		if p.proxyPorts().self(target) {
 			return nil, nil, errProxyLoop
 		}
-		if entry == "Fixed HTTP" {
+		if trace.epoch.protects(host) && !localHost(host) {
+			rule = "Captive portal"
+			remote, err = p.dialBound(host, target, &trace, Config{HTTPProxyIface: trace.epoch.physical}, rule)
+		} else if entry == "Fixed HTTP" {
 			remote, err = p.dialDirectHTTP(host, target, &trace)
 		} else {
-			route := p.selectRoute(host)
+			var route outboundRoute
+			if p.zeroConfig {
+				route = automaticRoute(host, trace.epoch)
+			} else {
+				route = p.selectRoute(host)
+			}
 			rule = route.rule
 			if route.upstream != "" {
 				rule += " via upstream"
@@ -61,10 +69,15 @@ func (p *ProxyServer) proxyDial(client net.Conn, entry string) httpProxyDial {
 		if err == errProxyLoop {
 			return nil, nil, err
 		}
-		if usesSystemRoute(host) {
+		if usesSystemRoute(host) && rule != "Captive portal" {
 			rule = "Private IP · system"
 		}
 		meter := p.quality.record(start, qualityKey{Target: target, Entry: entry, Rule: rule}, trace, remote, err)
+		if err == nil && meter != nil && trace.epoch != nil && trace.epoch.portal != nil && trace.route == trace.epoch.physical && client != nil {
+			if pair, ok := tcpPair(client.RemoteAddr(), client.LocalAddr()); ok && pair.local.Addr().IsLoopback() {
+				meter.portal = trace.epoch.portal
+			}
+		}
 		if err == nil && connectionMonitorSupported {
 			if automatic && trace.route != "System" {
 				rule += " · Auto"

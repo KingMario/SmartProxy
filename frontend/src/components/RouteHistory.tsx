@@ -10,6 +10,8 @@ type HistoryRow = {
   success: number;
   timeouts: number;
   dnsCount: number;
+  tlsLikely?: number;
+  tlsFailed?: number;
   setupNs: number;
   dnsNs: number;
   tcpNs: number;
@@ -24,6 +26,9 @@ type Candidate = {
   meanNs: number;
 };
 type Insights = {
+  vpnEnabled?: boolean;
+  vpnExit?: string;
+  alternative?: string;
   comparable: number;
   adapters: { name: string; kind: string }[];
   tunnels?: {
@@ -88,20 +93,27 @@ function InsightsPanel({ info, query }: { info: Insights; query: string }) {
           ))}
         </dl>
         <small>Interface types are estimated from device metadata.</small>
+        {info.vpnEnabled && (
+          <p>
+            VPN Connection Protection ·{" "}
+            {info.vpnExit || "No unique physical exit"}
+            {info.alternative && <span> · Alternative {info.alternative}</span>}
+          </p>
+        )}
         {info.unavailable && (
           <small>Live tunnel connections unavailable.</small>
         )}
         {info.tunnels?.length ? (
           <>
-            <h3>Live tunnel connections</h3>
+            <h3>Peers with host routes</h3>
             {info.tunnels.map((t) => (
               <p key={JSON.stringify([t.app, t.remote, t.adapter])}>
                 {t.app} → {t.remote} via <b>{t.adapter}</b> × {t.count}
               </p>
             ))}
             <small>
-              Source interfaces of known tunnel processes. Individual site
-              requests cannot be mapped to these connections.
+              These peers may include login, telemetry or tunnel services.
+              Individual site requests cannot be mapped to these connections.
             </small>
           </>
         ) : null}
@@ -113,7 +125,8 @@ function InsightsPanel({ info, query }: { info: Insights; query: string }) {
         </summary>
         <small>
           Last 24h · At least 5 attempts per interface for the same target,
-          entry and rule. Setup excludes TLS and page load time.
+          entry and rule. Setup excludes TLS and page load time. Repeated early
+          TLS failures temporarily exclude an interface from suggestions.
         </small>
         {!advice.length && (
           <p>
@@ -314,6 +327,10 @@ export default function RouteHistory() {
                 <dt>Failures / timeouts</dt>
                 <dd>
                   {r.attempts - r.success} / {r.timeouts}
+                </dd>
+                <dt>TLS · likely / early failure</dt>
+                <dd>
+                  {r.tlsLikely ?? 0} / {r.tlsFailed ?? 0}
                 </dd>
                 <dt>Mean DNS lookup</dt>
                 <dd>{mean(r.dnsNs, r.dnsCount)}</dd>

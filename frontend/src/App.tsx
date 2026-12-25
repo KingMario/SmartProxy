@@ -34,6 +34,7 @@ import {
 } from "./utils";
 
 function App() {
+  const [automatic, setAutomatic] = useState<boolean | null>(false);
   const [form, setForm] = useState<FormState>(defaultFormState);
   const [interfaces, setInterfaces] = useState<NetworkInterface[]>([]);
   const [status, setStatus] = useState<StatusResponse>(defaultStatus);
@@ -49,7 +50,9 @@ function App() {
     null,
   );
   const [useDetectedSystemProxy, setUseDetectedSystemProxy] = useState(false);
-  const [systemProxyHint, setSystemProxyHint] = useState<SystemProxyResponse>({});
+  const [systemProxyHint, setSystemProxyHint] = useState<SystemProxyResponse>(
+    {},
+  );
   const [toast, setToast] = useState<ToastState>(null);
   const keydownHandlerRef = useRef<((e: KeyboardEvent) => void) | null>(null);
 
@@ -104,6 +107,9 @@ function App() {
           ),
         ]);
 
+        setAutomatic(
+          config.zeroConfig ? Boolean(config.vpnProtectionSupported) : null,
+        );
         const formState = createFormState(config);
         setInterfaces(loadedInterfaces);
         setForm(formState);
@@ -205,7 +211,16 @@ function App() {
 
     try {
       const configPayload = buildConfigPayload(form, effectiveGfwProxy);
-      await postWithoutResponse("/api/config", configPayload);
+      await postWithoutResponse(
+        "/api/config",
+        automatic === null
+          ? configPayload
+          : {
+              port: configPayload.port,
+              autoStart: configPayload.autoStart,
+              verboseLog: configPayload.verboseLog,
+            },
+      );
       setSavedConfigSignature(getConfigSignature(configPayload));
       setToast({
         kind: "success",
@@ -329,6 +344,45 @@ function App() {
     };
   }, [hasUnsavedChanges]);
 
+  const portal = status.portal;
+  const access = portal && (
+    <div role="status" className="network-access">
+      <span>
+        {portal.interface && <strong>{portal.interface} · </strong>}
+        {
+          {
+            captive:
+              "Network sign-in may be required. Sign in through your system’s network prompt.",
+            online: "Internet access verified",
+            unknown: "Internet access unconfirmed",
+            checking: "Checking internet access…",
+            "no-exit": "No unique physical network detected",
+          }[portal.state]
+        }
+      </span>
+      <button
+        className="button button--small button--outline"
+        type="button"
+        onClick={async () => {
+          try {
+            await fetchJson<boolean>("/api/portal/check", {
+              method: "POST",
+              headers: { "X-SmartProxy-Observe": "1" },
+            });
+            setToast({ kind: "success", message: "Network check requested." });
+          } catch {
+            setToast({
+              kind: "error",
+              message: "Could not request network check.",
+            });
+          }
+        }}
+      >
+        Check again
+      </button>
+    </div>
+  );
+
   return (
     <div className="app-shell">
       <a className="skip-link" href="#main-content">
@@ -349,6 +403,7 @@ function App() {
           statusText={statusText}
         />
 
+        {portal?.state === "captive" && access}
         <div className="app-grid">
           <div className="settings-column">
             <SettingsTabs
@@ -356,26 +411,93 @@ function App() {
                 {
                   id: "general",
                   label: "General",
-                  content: (
-                    <QuickSettingsPanel
-                      autoStart={form.autoStart}
-                      autoUpdateGFWList={form.autoUpdateGfwList}
-                      detectedSystemProxy={detectedSystemProxy}
-                      systemProxySelf={systemProxyHint.self}
-                      isRefreshingSystemProxy={isRefreshingSystemProxy}
-                      onAutoStartChange={(value) => setField("autoStart", value)}
-                      onAutoUpdateGFWListChange={(value) =>
-                        setField("autoUpdateGfwList", value)
-                      }
-                      onRefreshSystemProxy={() => {
-                        void refreshSystemProxyState();
-                      }}
-                      onVerboseLogChange={(value) => setField("verboseLog", value)}
-                      setUseDetectedSystemProxy={setUseDetectedSystemProxy}
-                      useDetectedSystemProxy={useDetectedSystemProxy}
-                      verboseLog={form.verboseLog}
-                    />
-                  ),
+                  content:
+                    automatic !== null ? (
+                      <section className="panel">
+                        <header className="panel__header">
+                          Automatic routing
+                        </header>
+                        <div className="panel__body">
+                          <p>
+                            HTTP 17890 and SOCKS5 select an exit using the
+                            current network and recent connection results. Local
+                            and private destinations use system routing.
+                          </p>
+                          <p>
+                            HTTP 17891 uses the detected physical interface.
+                            Legacy rules, DNS overrides and upstream proxies are
+                            inactive.
+                          </p>
+                          {portal?.state !== "captive" && access}
+                          {automatic && (
+                            <p>
+                              <strong>VPN Connection Protection</strong> · On
+                              <br />
+                              Public connections start on the physical network.
+                              Specific routes stay with the OS. Direct sockets
+                              and UDP are unchanged. See Network Quality → Route
+                              history for the exit and observed peers.
+                            </p>
+                          )}
+                          <label className="switch">
+                            <input
+                              type="checkbox"
+                              checked={form.autoStart}
+                              onChange={(e) =>
+                                setField("autoStart", e.target.checked)
+                              }
+                            />
+                            <span>Auto-start proxy on program launch</span>
+                          </label>
+                          <label className="switch">
+                            <input
+                              type="checkbox"
+                              checked={form.verboseLog}
+                              onChange={(e) =>
+                                setField("verboseLog", e.target.checked)
+                              }
+                            />
+                            <span>
+                              Verbose Logging (Show routing decisions)
+                            </span>
+                          </label>
+                          <div className="field field--compact">
+                            <label htmlFor="auto-port">SOCKS5 Port</label>
+                            <input
+                              id="auto-port"
+                              type="number"
+                              min={1}
+                              max={65535}
+                              value={form.port}
+                              onChange={(e) => setField("port", e.target.value)}
+                            />
+                          </div>
+                        </div>
+                      </section>
+                    ) : (
+                      <QuickSettingsPanel
+                        autoStart={form.autoStart}
+                        autoUpdateGFWList={form.autoUpdateGfwList}
+                        detectedSystemProxy={detectedSystemProxy}
+                        systemProxySelf={systemProxyHint.self}
+                        isRefreshingSystemProxy={isRefreshingSystemProxy}
+                        onAutoStartChange={(value) =>
+                          setField("autoStart", value)
+                        }
+                        onAutoUpdateGFWListChange={(value) =>
+                          setField("autoUpdateGfwList", value)
+                        }
+                        onRefreshSystemProxy={() => {
+                          void refreshSystemProxyState();
+                        }}
+                        onVerboseLogChange={(value) =>
+                          setField("verboseLog", value)
+                        }
+                        setUseDetectedSystemProxy={setUseDetectedSystemProxy}
+                        useDetectedSystemProxy={useDetectedSystemProxy}
+                        verboseLog={form.verboseLog}
+                      />
+                    ),
                 },
                 {
                   id: "network",
@@ -421,22 +543,30 @@ function App() {
                   ),
                 },
                 ...(status.connectionMonitor
-                  ? [{
-                      id: "connections",
-                      label: "Connections",
-                      activeOnly: true,
-                      content: <ConnectionsPanel />,
-                    }]
+                  ? [
+                      {
+                        id: "connections",
+                        label: "Connections",
+                        activeOnly: true,
+                        content: <ConnectionsPanel />,
+                      },
+                    ]
                   : []),
                 ...(status.qualityMonitor
-                  ? [{
-                      id: "quality",
-                      label: "Network Quality",
-                      activeOnly: true,
-                      content: <QualityPanel />,
-                    }]
+                  ? [
+                      {
+                        id: "quality",
+                        label: "Network Quality",
+                        activeOnly: true,
+                        content: <QualityPanel />,
+                      },
+                    ]
                   : []),
-              ]}
+              ].filter(
+                (s) =>
+                  (automatic === null && !isLoading) ||
+                  !["network", "http", "rules"].includes(s.id),
+              )}
             />
           </div>
 

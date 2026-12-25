@@ -5,6 +5,19 @@
   padding: 20px;
 }
 
+.network-access {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+
+  button {
+    flex: none;
+  }
+}
+
 .app-inner {
   padding: 0 1.5rem;
 }

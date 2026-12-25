@@ -13,6 +13,7 @@ import (
 
 var (
 	interfaceNotifyDLL           = windows.NewLazySystemDLL("iphlpapi.dll")
+	notifyRouteChange            = interfaceNotifyDLL.NewProc("NotifyRouteChange2")
 	notifyIPInterfaceChange      = interfaceNotifyDLL.NewProc("NotifyIpInterfaceChange")
 	notifyUnicastIPAddressChange = interfaceNotifyDLL.NewProc("NotifyUnicastIpAddressChange")
 	cancelMibChangeNotify        = interfaceNotifyDLL.NewProc("CancelMibChangeNotify2")
@@ -28,7 +29,7 @@ var (
 )
 
 func observeInterfaceChanges(changed func()) (func(), error) {
-	for _, proc := range []*windows.LazyProc{notifyIPInterfaceChange, notifyUnicastIPAddressChange, cancelMibChangeNotify} {
+	for _, proc := range []*windows.LazyProc{notifyIPInterfaceChange, notifyUnicastIPAddressChange, notifyRouteChange, cancelMibChangeNotify} {
 		if err := proc.Find(); err != nil {
 			return nil, err
 		}
@@ -49,7 +50,7 @@ func observeInterfaceChanges(changed func()) (func(), error) {
 			interfaceObservers.Delete(id)
 		})
 	}
-	for _, proc := range []*windows.LazyProc{notifyIPInterfaceChange, notifyUnicastIPAddressChange} {
+	for _, proc := range []*windows.LazyProc{notifyIPInterfaceChange, notifyUnicastIPAddressChange, notifyRouteChange} {
 		var handle windows.Handle
 		// AF_UNSPEC subscribes to IPv4 and IPv6; initial callbacks confirm registration.
 		result, _, _ := proc.Call(windows.AF_UNSPEC, interfaceNotifyCallback, id, 1, uintptr(unsafe.Pointer(&handle)))
