@@ -13,6 +13,9 @@ func getInterfaceInfo(ifaceName string) (int, string, error) {
 	if err != nil {
 		return 0, "", err
 	}
+	if iface.Flags&net.FlagUp == 0 {
+		return 0, "", fmt.Errorf("interface %s is down", ifaceName)
+	}
 	addrs, err := iface.Addrs()
 	if err != nil {
 		return 0, "", err

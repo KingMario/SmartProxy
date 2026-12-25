@@ -10,27 +10,28 @@ import (
 
 // Config represents the proxy configuration
 type Config struct {
-	Port                int      `json:"port"`
-	DefaultIface        string   `json:"defaultIface"`
-	AutoAlternative     string   `json:"autoAlternative,omitempty"`
-	GFWIface            string   `json:"gfwIface"`
-	CompanyIface        string   `json:"companyIface"`
-	GFWListURL          string   `json:"gfwlistUrl"`
-	CompanyDomains      []string `json:"companyDomains"`
-	BypassDomains       []string `json:"bypassDomains"`
-	ExtraGFWDomains     []string `json:"extraGfwDomains"`
-	AutoStart           bool     `json:"autoStart"`
-	HTTPProxyIface      string   `json:"httpProxyIface"`
-	HTTPProxyDNS        []string `json:"httpProxyDNS"`
-	GFWProxy            string   `json:"gfwProxy"`
-	VerboseLog          bool     `json:"verboseLog"`
-	AutoUpdateGFWList   bool     `json:"autoUpdateGfwList"`
-	DefaultDNS          string   `json:"defaultDNS"`
-	DefaultDNSBootstrap []string `json:"defaultDNSBootstrap"`
-	GFWDNS              string   `json:"gfwDNS"`
-	GFWDNSBootstrap     []string `json:"gfwDNSBootstrap"`
-	CompanyDNS          string   `json:"companyDNS"`
-	CompanyDNSBootstrap []string `json:"companyDNSBootstrap"`
+	InterfaceRules      []InterfaceRule `json:"interfaceRules,omitempty"`
+	Port                int             `json:"port"`
+	DefaultIface        string          `json:"defaultIface"`
+	AutoAlternative     string          `json:"autoAlternative,omitempty"`
+	GFWIface            string          `json:"gfwIface"`
+	CompanyIface        string          `json:"companyIface"`
+	GFWListURL          string          `json:"gfwlistUrl"`
+	CompanyDomains      []string        `json:"companyDomains"`
+	BypassDomains       []string        `json:"bypassDomains"`
+	ExtraGFWDomains     []string        `json:"extraGfwDomains"`
+	AutoStart           bool            `json:"autoStart"`
+	HTTPProxyIface      string          `json:"httpProxyIface"`
+	HTTPProxyDNS        []string        `json:"httpProxyDNS"`
+	GFWProxy            string          `json:"gfwProxy"`
+	VerboseLog          bool            `json:"verboseLog"`
+	AutoUpdateGFWList   bool            `json:"autoUpdateGfwList"`
+	DefaultDNS          string          `json:"defaultDNS"`
+	DefaultDNSBootstrap []string        `json:"defaultDNSBootstrap"`
+	GFWDNS              string          `json:"gfwDNS"`
+	GFWDNSBootstrap     []string        `json:"gfwDNSBootstrap"`
+	CompanyDNS          string          `json:"companyDNS"`
+	CompanyDNSBootstrap []string        `json:"companyDNSBootstrap"`
 
 	HTTPProxyDoHEnabled   bool     `json:"httpProxyDoHEnabled"`
 	HTTPProxyDoH          string   `json:"httpProxyDoH"`
@@ -78,6 +79,9 @@ func (p *ProxyServer) loadConfig() error {
 }
 
 func validateHTTPProxyConfig(cfg Config) error {
+	if err := normalizeRules(cfg.InterfaceRules); err != nil {
+		return err
+	}
 	if (proxyPorts{configured: cfg.Port}).self(proxyAddress(cfg.GFWProxy)) {
 		return errProxyLoop
 	}

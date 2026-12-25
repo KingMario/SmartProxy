@@ -1,0 +1,90 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"time"
+)
+
+// The OS supervisor owns this process. No interactive profile or display is needed.
+func serveProxy(ctx context.Context, dir string, ready func()) error {
+	release, err := acquireInstanceLock(filepath.Join(dir, "service.lock"))
+	if err != nil {
+		return err
+	}
+	defer release()
+	file, err := os.OpenFile(filepath.Join(dir, "service.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	prev := log.Writer()
+	log.SetOutput(file)
+	defer log.SetOutput(prev)
+	err = runHeadless(ctx, dir, ready)
+	if err != nil {
+		log.Print(err)
+	}
+	return err
+}
+
+func runHeadless(ctx context.Context, dir string, ready func()) error {
+	p := &ProxyServer{serviceMode: true, zeroConfig: true, portalWake: make(chan struct{}, 1), configPath: filepath.Join(dir, "config.json"), Config: Config{Port: 1080, AutoStart: true}}
+	if err := p.loadConfig(); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	stopHistory := p.startRouteHistory(filepath.Join(dir, "route-history.json"))
+	defer stopHistory()
+	stopMonitor := p.startInterfaceMonitor()
+	defer stopMonitor()
+	stopPortal := p.startPortalMonitor(p.probePortal)
+	defer stopPortal()
+	if err := p.startHTTPProxy(); err != nil {
+		return err
+	}
+	defer p.httpListener.Close()
+	if err := p.startDirectHTTPProxy(); err != nil {
+		return err
+	}
+	defer p.directHTTPListener.Close()
+	if p.Config.AutoStart {
+		if err := p.Start(); err != nil {
+			return err
+		}
+	}
+	defer p.Stop()
+	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		return err
+	}
+	defer ln.Close()
+	mux := http.NewServeMux()
+	registerAPI(mux, p)
+	path := filepath.Join(dir, endpointName)
+	handler, err := serviceConsole(path, ln.Addr().(*net.TCPAddr).Port, mux)
+	if err != nil {
+		return err
+	}
+	defer os.Remove(path)
+	server := &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: time.Minute}
+	done := make(chan error, 1)
+	go func() { done <- server.Serve(ln) }()
+	ready()
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done():
+		shutdown, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		if err := server.Shutdown(shutdown); err != nil {
+			server.Close()
+		}
+		<-done
+		return nil
+	}
+}

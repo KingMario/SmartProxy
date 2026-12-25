@@ -19,6 +19,23 @@
     *   JSON-based configuration for easy backup/restore.
     *   One-click build script (`build.sh`) included.
 
+### Optional interface rules
+
+Open **Interface Rules**, choose **Add rule**, enter a domain without a URL scheme
+or path, select the adapter and save. HTTP 17890 and SOCKS5 apply the most
+specific domain suffix on new connections. For example, `example.org` includes
+`www.example.org` and excludes `otherexample.org`. The new `interfaceRules`
+array is independent of legacy settings. Use ASCII or Punycode domain names.
+
+A missing adapter blocks matching connections unless **Use automatic routing
+if disconnected** is enabled. A slow or failing connection on a present
+adapter does not trigger that option. Authentication portal protection,
+private addresses and OS-specific IP routes retain priority. HTTP 17891
+continues to use the detected physical interface. A redirect to an unrelated
+domain needs its own rule. Check **Connections** for the actual outbound adapter.
+
+See [experimental service installation](installer/SERVICE.md) for pre-login operation.
+
 ### Connection monitor on macOS and Windows
 
 Open **Connections** in the local console to inspect established IPv4 TCP

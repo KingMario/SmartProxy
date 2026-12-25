@@ -49,7 +49,7 @@ func (p *ProxyServer) proxyDial(client net.Conn, entry string) httpProxyDial {
 		} else {
 			var route outboundRoute
 			if p.zeroConfig {
-				route = automaticRoute(host, trace.epoch)
+				route = p.routeWithRules(host, trace.epoch)
 			} else {
 				route = p.selectRoute(host)
 			}

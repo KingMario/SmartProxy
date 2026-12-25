@@ -8,7 +8,7 @@ import (
 )
 
 func operationalConfig(c Config) Config {
-	return Config{Port: c.Port, AutoStart: c.AutoStart, VerboseLog: c.VerboseLog}
+	return Config{Port: c.Port, AutoStart: c.AutoStart, VerboseLog: c.VerboseLog, InterfaceRules: c.InterfaceRules}
 }
 
 // Preserve dormant settings for rollback, including unrecognized fields.
@@ -28,6 +28,7 @@ func saveOperationalConfig(path string, c Config) error {
 	fields["port"], _ = json.Marshal(c.Port)
 	fields["autoStart"], _ = json.Marshal(c.AutoStart)
 	fields["verboseLog"], _ = json.Marshal(c.VerboseLog)
+	fields["interfaceRules"], _ = json.Marshal(c.InterfaceRules)
 	data, err = json.MarshalIndent(fields, "", "  ")
 	if err != nil {
 		return err

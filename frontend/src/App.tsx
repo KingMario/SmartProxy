@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import "./App.scss";
 
 import AppHeader from "./components/AppHeader";
+import InterfaceRules from "./components/InterfaceRules";
 import ConnectionsPanel from "./components/ConnectionsPanel";
 import QualityPanel from "./components/QualityPanel";
 import LogsPanel from "./components/LogsPanel";
@@ -216,6 +217,7 @@ function App() {
         automatic === null
           ? configPayload
           : {
+              interfaceRules: configPayload.interfaceRules,
               port: configPayload.port,
               autoStart: configPayload.autoStart,
               verboseLog: configPayload.verboseLog,
@@ -529,18 +531,26 @@ function App() {
                 },
                 {
                   id: "rules",
-                  label: "Routing Rules",
-                  content: (
-                    <RulesSettingsPanel
-                      form={form}
-                      isLoading={isLoading}
-                      isUpdatingGFWList={isUpdatingGFWList}
-                      onUpdateGFWList={() => {
-                        void handleGFWListUpdate();
-                      }}
-                      setField={setField}
-                    />
-                  ),
+                  label:
+                    automatic === null ? "Routing Rules" : "Interface Rules",
+                  content:
+                    automatic !== null ? (
+                      <InterfaceRules
+                        rules={form.interfaceRules ?? []}
+                        interfaces={interfaces}
+                        change={(v) => setField("interfaceRules", v)}
+                      />
+                    ) : (
+                      <RulesSettingsPanel
+                        form={form}
+                        isLoading={isLoading}
+                        isUpdatingGFWList={isUpdatingGFWList}
+                        onUpdateGFWList={() => {
+                          void handleGFWListUpdate();
+                        }}
+                        setField={setField}
+                      />
+                    ),
                 },
                 ...(status.connectionMonitor
                   ? [
@@ -565,6 +575,7 @@ function App() {
               ].filter(
                 (s) =>
                   (automatic === null && !isLoading) ||
+                  (s.id === "rules" && !isLoading) ||
                   !["network", "http", "rules"].includes(s.id),
               )}
             />

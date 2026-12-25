@@ -11,8 +11,16 @@ import (
 	"sync/atomic"
 )
 
+func (p *ProxyServer) listenAddress(port int) string {
+	host := "0.0.0.0"
+	if p.serviceMode {
+		host = "127.0.0.1"
+	}
+	return fmt.Sprintf("%s:%d", host, port)
+}
+
 func (p *ProxyServer) startHTTPProxy() error {
-	addr := fmt.Sprintf("0.0.0.0:%d", httpProxyPortConst)
+	addr := p.listenAddress(httpProxyPortConst)
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
 		return err
@@ -21,7 +29,7 @@ func (p *ProxyServer) startHTTPProxy() error {
 	p.httpListener = ln
 	p.httpProxyPort = httpProxyPortConst
 	p.mu.Unlock()
-	p.addLog(fmt.Sprintf("HTTP proxy started on 0.0.0.0:%d", p.httpProxyPort))
+	p.addLog("HTTP proxy started on " + addr)
 
 	go func() {
 		for {
@@ -39,14 +47,15 @@ func (p *ProxyServer) startHTTPProxy() error {
 type httpProxyDial func(host, target string) (net.Conn, *transferMeter, error)
 
 func (p *ProxyServer) startDirectHTTPProxy() error {
-	ln, err := net.Listen("tcp", fmt.Sprintf("0.0.0.0:%d", directHTTPProxyPortConst))
+	addr := p.listenAddress(directHTTPProxyPortConst)
+	ln, err := net.Listen("tcp", addr)
 	if err != nil {
 		return err
 	}
 	p.mu.Lock()
 	p.directHTTPListener, p.directHTTPProxyPort = ln, directHTTPProxyPortConst
 	p.mu.Unlock()
-	p.addLog("Fixed-interface HTTP proxy started on 0.0.0.0:17891")
+	p.addLog("Fixed-interface HTTP proxy started on " + addr)
 	go func() {
 		for {
 			conn, err := ln.Accept()

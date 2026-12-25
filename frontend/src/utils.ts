@@ -1,6 +1,8 @@
 import type { ConfigResponse, FormState, StatusResponse } from "./types";
+import { consoleHeaders } from "./serviceConsole";
 
 export const defaultFormState: FormState = {
+  interfaceRules: [],
   defaultDNS: "",
   defaultDNSBootstrap: "",
   gfwDNS: "",
@@ -76,6 +78,7 @@ export function createFormState(config: ConfigResponse): FormState {
     httpProxyDoH: config.httpProxyDoH ?? "",
     httpProxyDoHBootstrap: (config.httpProxyDoHBootstrap ?? []).join(", "),
     httpProxyDNS: (config.httpProxyDNS ?? []).join(", "),
+    interfaceRules: config.interfaceRules ?? [],
     port: String(config.port || 1080),
     verboseLog: config.verboseLog ?? false,
   };
@@ -113,6 +116,7 @@ export function buildConfigPayload(
       .split(/[,\s]+/)
       .map((ip) => ip.trim())
       .filter(Boolean),
+    interfaceRules: form.interfaceRules ?? [],
     port: Number.parseInt(form.port, 10) || 1080,
     verboseLog: form.verboseLog,
   };
@@ -142,6 +146,7 @@ export function getConfigSignature(config: ConfigResponse): string {
     httpProxyDoH: (config.httpProxyDoH ?? "").trim(),
     httpProxyDoHBootstrap: config.httpProxyDoHBootstrap ?? [],
     httpProxyDNS: config.httpProxyDNS ?? [],
+    interfaceRules: config.interfaceRules ?? [],
     port: config.port,
     verboseLog: config.verboseLog,
   });
@@ -172,7 +177,7 @@ export async function fetchJson<T>(
   input: RequestInfo | URL,
   init?: RequestInit,
 ): Promise<T> {
-  const headers = new Headers(init?.headers);
+  const headers = consoleHeaders(input, init?.headers);
 
   if (!headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
@@ -190,9 +195,7 @@ export async function fetchJson<T>(
 export async function postWithoutResponse(url: string, body?: unknown) {
   const response = await fetch(url, {
     body: body === undefined ? undefined : JSON.stringify(body),
-    headers: {
-      "Content-Type": "application/json",
-    },
+    headers: consoleHeaders(url, { "Content-Type": "application/json" }),
     method: "POST",
   });
 

@@ -24,11 +24,14 @@ func gfwListUpdateHandler(p *ProxyServer) http.HandlerFunc {
 }
 
 func setupAPIHandlers(p *ProxyServer) {
-	http.HandleFunc("/api/connections", p.handleConnections)
-	http.HandleFunc("/api/portal/check", p.handlePortalCheck)
-	http.HandleFunc("/api/quality", p.handleQuality)
-	http.HandleFunc("/api/route-history", p.handleHistory)
-	http.HandleFunc("/api/interfaces", func(w http.ResponseWriter, r *http.Request) {
+	registerAPI(http.DefaultServeMux, p)
+}
+func registerAPI(mux *http.ServeMux, p *ProxyServer) {
+	mux.HandleFunc("/api/connections", p.handleConnections)
+	mux.HandleFunc("/api/portal/check", p.handlePortalCheck)
+	mux.HandleFunc("/api/quality", p.handleQuality)
+	mux.HandleFunc("/api/route-history", p.handleHistory)
+	mux.HandleFunc("/api/interfaces", func(w http.ResponseWriter, r *http.Request) {
 		ifaces, _ := net.Interfaces()
 		var list []map[string]interface{}
 		for _, iface := range ifaces {
@@ -40,11 +43,12 @@ func setupAPIHandlers(p *ProxyServer) {
 		json.NewEncoder(w).Encode(list)
 	})
 
-	http.HandleFunc("/api/config", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/api/config", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == "POST" {
 			// Older open GUI tabs do not send DNS fields. Preserve them unless explicitly supplied.
 			p.mu.RLock()
 			cfg := Config{
+				InterfaceRules:        append([]InterfaceRule(nil), p.Config.InterfaceRules...),
 				AutoAlternative:       p.Config.AutoAlternative,
 				HTTPProxyDoHEnabled:   p.Config.HTTPProxyDoHEnabled,
 				HTTPProxyDoH:          p.Config.HTTPProxyDoH,
@@ -95,7 +99,7 @@ func setupAPIHandlers(p *ProxyServer) {
 		p.mu.RUnlock()
 	})
 
-	http.HandleFunc("/api/status", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/api/status", func(w http.ResponseWriter, r *http.Request) {
 		p.mu.RLock()
 		p.logMu.Lock()
 		json.NewEncoder(w).Encode(map[string]interface{}{
@@ -113,7 +117,7 @@ func setupAPIHandlers(p *ProxyServer) {
 		p.mu.RUnlock()
 	})
 
-	http.HandleFunc("/api/logs/clear", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/api/logs/clear", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
@@ -122,7 +126,7 @@ func setupAPIHandlers(p *ProxyServer) {
 		w.WriteHeader(http.StatusOK)
 	})
 
-	http.HandleFunc("/api/start", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/api/start", func(w http.ResponseWriter, r *http.Request) {
 		if err := p.Start(); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
@@ -130,12 +134,12 @@ func setupAPIHandlers(p *ProxyServer) {
 		w.WriteHeader(http.StatusOK)
 	})
 
-	http.HandleFunc("/api/stop", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/api/stop", func(w http.ResponseWriter, r *http.Request) {
 		p.Stop()
 		w.WriteHeader(http.StatusOK)
 	})
 
-	http.HandleFunc("/api/restart", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/api/restart", func(w http.ResponseWriter, r *http.Request) {
 		if err := p.Restart(); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
@@ -144,7 +148,7 @@ func setupAPIHandlers(p *ProxyServer) {
 	})
 
 	if !p.zeroConfig {
-		http.HandleFunc("/api/autodetect-gfw", func(w http.ResponseWriter, r *http.Request) {
+		mux.HandleFunc("/api/autodetect-gfw", func(w http.ResponseWriter, r *http.Request) {
 			iface := p.AutoDetectGFWIface()
 			p.mu.Lock()
 			p.Config.GFWIface = iface
@@ -153,14 +157,14 @@ func setupAPIHandlers(p *ProxyServer) {
 			json.NewEncoder(w).Encode(map[string]string{"iface": iface})
 		})
 	}
-	http.HandleFunc("/api/detect-system-proxy", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/api/detect-system-proxy", func(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(p.systemProxyInfo(detectSystemProxy()))
 	})
 
 	if !p.zeroConfig {
-		http.HandleFunc("/api/gfwlist/update", gfwListUpdateHandler(p))
+		mux.HandleFunc("/api/gfwlist/update", gfwListUpdateHandler(p))
 
-		http.HandleFunc("/api/autodetect-company", func(w http.ResponseWriter, r *http.Request) {
+		mux.HandleFunc("/api/autodetect-company", func(w http.ResponseWriter, r *http.Request) {
 			iface := p.AutoDetectCompanyIface()
 			p.mu.Lock()
 			p.Config.CompanyIface = iface
@@ -169,5 +173,5 @@ func setupAPIHandlers(p *ProxyServer) {
 			json.NewEncoder(w).Encode(map[string]string{"iface": iface})
 		})
 	}
-	http.HandleFunc("/", serveEmbeddedFrontend)
+	mux.HandleFunc("/", serveEmbeddedFrontend)
 }

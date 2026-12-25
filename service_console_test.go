@@ -1,0 +1,47 @@
+package main
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"testing"
+)
+
+func TestConsoleAccess(t *testing.T) {
+	dir := t.TempDir()
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(200) })
+	mux.HandleFunc("/api/status", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) })
+	h, err := serviceConsole(filepath.Join(dir, endpointName), 12345, mux)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := readConsole(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	call := func(path, auth, ticket, origin string, want int) string {
+		t.Helper()
+		req := httptest.NewRequest("POST", e.base()+path, nil)
+		req.Header.Set("Origin", origin)
+		req.Header.Set("Authorization", "Bearer "+auth)
+		req.Header.Set("X-SmartProxy-Ticket", ticket)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		if w.Code != want {
+			t.Fatalf("%s got %d want %d", path, w.Code, want)
+		}
+		return w.Body.String()
+	}
+	call("/", "", "", "", 200)
+	call("/api/status", "", "", "", 403)
+	call("/%61pi/status", "", "", "", 403)
+	call("/service/ticket", "", "", "", 403)
+	ticket := call("/service/ticket", e.Key, "", "", 200)
+	call("/service/session", "", ticket, "https://example.org", 403)
+	key := call("/service/session", "", ticket, e.base(), 200)
+	call("/service/session", "", ticket, e.base(), 403)
+	call("/api/status", key, "", "", 204)
+	call("/api/status", e.Key, "", "", 403)
+	call("/api/status", key, "", "https://example.org", 403)
+}

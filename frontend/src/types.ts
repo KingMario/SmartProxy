@@ -3,7 +3,13 @@ export type NetworkInterface = {
   name: string;
 };
 
+export type InterfaceRule = {
+  domain: string;
+  interface: string;
+  fallback: boolean;
+};
 export type ConfigResponse = {
+  interfaceRules?: InterfaceRule[];
   zeroConfig?: boolean;
   vpnProtectionSupported?: boolean;
   autoStart: boolean;
@@ -33,6 +39,7 @@ export type ConfigResponse = {
 };
 
 export type FormState = {
+  interfaceRules?: InterfaceRule[];
   autoAlternative?: string;
   defaultDNS: string;
   defaultDNSBootstrap: string;

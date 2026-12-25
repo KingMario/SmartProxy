@@ -88,7 +88,10 @@ func (p *ProxyServer) dialRoute(host, targetAddr string, route outboundRoute, tr
 
 	targetIface := route.iface
 	trace.route = targetIface
-	info, err := p.resolveInterface(targetIface, false)
+	info, err := p.resolveInterface(targetIface, route.rule == manualRule)
+	if err == nil && route.rule == manualRule && (info.index <= 0 || info.ip == "") {
+		err = fmt.Errorf("no active IPv4 address")
+	}
 	if err != nil {
 		err = fmt.Errorf("resolve interface %q for %s: %w", targetIface, targetAddr, err)
 		p.addLog(err.Error())

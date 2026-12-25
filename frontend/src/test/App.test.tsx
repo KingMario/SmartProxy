@@ -102,6 +102,25 @@ describe("App", () => {
     });
   });
 
+  it("saves optional interface rules without restoring legacy routing", async () => {
+    setupMocks({ zeroConfig: true }, [{ index: 3, name: "vpn" }]);
+    await renderApp();
+    await user.click(screen.getByRole("tab", { name: "Interface Rules" }));
+    await user.click(screen.getByText("Add rule"));
+    await user.type(screen.getByLabelText("Domain"), "site.test");
+    await user.selectOptions(screen.getByLabelText("Interface"), "vpn");
+    await user.click(screen.getByLabelText("Save"));
+    expect(mockPost).toHaveBeenCalledWith(
+      "/api/config",
+      expect.objectContaining({
+        interfaceRules: [
+          { domain: "site.test", interface: "vpn", fallback: false },
+        ],
+      }),
+    );
+    await user.click(screen.getByText("Remove"));
+    expect(screen.queryByLabelText("Domain")).toBeNull();
+  });
   it("shows automatic routing without legacy controls", async () => {
     setupMocks({ zeroConfig: true, vpnProtectionSupported: true });
     await renderApp();

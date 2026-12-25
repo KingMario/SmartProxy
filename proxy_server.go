@@ -10,6 +10,7 @@ import (
 )
 
 type ProxyServer struct {
+	serviceMode         bool
 	portalWake          chan struct{}
 	zeroConfig          bool // immutable after construction
 	quality             qualityLog
@@ -73,7 +74,8 @@ func (p *ProxyServer) Start() error {
 		ignoredConfiguredGFWProxy = true
 	}
 
-	ln, err := net.Listen("tcp", fmt.Sprintf("0.0.0.0:%d", p.Config.Port))
+	addr := p.listenAddress(p.Config.Port)
+	ln, err := net.Listen("tcp", addr)
 	if err != nil {
 		p.mu.Unlock()
 		return err
@@ -93,7 +95,7 @@ func (p *ProxyServer) Start() error {
 	if !p.zeroConfig {
 		p.loadGFWList()
 	}
-	p.addLog(fmt.Sprintf("SOCKS5 Proxy started on 0.0.0.0:%d", p.Config.Port))
+	p.addLog("SOCKS5 Proxy started on " + addr)
 
 	go func() {
 		for {

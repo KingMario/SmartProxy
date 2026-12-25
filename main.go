@@ -1,3 +1,5 @@
+//go:build !headless
+
 package main
 
 import (
@@ -15,6 +17,24 @@ import (
 
 func main() {
 	guiPort := flag.Int("gui-port", 0, "Port for GUI console (0 for random)")
+	service := flag.Bool("service", false, "Run as system service")
+	tray := flag.Bool("tray", false, "Connect the tray to the installed service")
+	state := flag.String("state-dir", "", "Service data directory")
+	custom := flag.String("config", "", "Desktop configuration file")
+	flag.Parse()
+	if *service || *tray {
+		if *service == *tray || !filepath.IsAbs(*state) || *custom != "" || *guiPort != 0 {
+			log.Fatal("choose -service or -tray with absolute -state-dir")
+		}
+		if *service {
+			if err := runPlatformService(*state); err != nil {
+				log.Fatal(err)
+			}
+		} else {
+			runServiceTray(*state)
+		}
+		return
+	}
 	home, _ := os.UserHomeDir()
 	configDir := filepath.Join(home, ".smart-proxy")
 	if _, err := os.Stat(configDir); os.IsNotExist(err) {
@@ -34,8 +54,10 @@ func main() {
 	}
 
 	defaultConfigPath := filepath.Join(configDir, "config.json")
-	configPath := flag.String("config", defaultConfigPath, "Path to config file")
-	flag.Parse()
+	configPath := custom
+	if *configPath == "" {
+		*configPath = defaultConfigPath
+	}
 
 	logFile, err := os.OpenFile(filepath.Join(configDir, "output.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
 	if err == nil {
