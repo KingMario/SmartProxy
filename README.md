@@ -269,6 +269,8 @@ Checks run about every 15 seconds during sign-in and every two minutes when onli
 
 Open **Diagnostics** in the Windows or macOS desktop console. The conversation stays disabled until SmartProxy can read a key. Use a dedicated OpenAI project key and keep it out of the chat.
 
+Click **Set API key** and enter the key in the system dialog. On Windows, paste it into the password field. On macOS, click **Save** to store it in the default keychain. SmartProxy checks the saved value automatically. **Replace API key** uses the same flow. Cancel keeps the existing credential. For manual setup or removal:
+
 * Windows — open **Credential Manager → Windows Credentials → Add a generic credential**. Use `SmartProxy.OpenAI` for the address, `SmartProxy` for the username and the API key for the password. Other programs running as the same user may also read generic credentials.
 * macOS — use the account `SmartProxy` and website `smartproxy-openai.invalid` in Passwords. Only internet passwords accessible to the system keychain utility can be read. If the entry is unavailable, use **Keychain Access** to add a password named `SmartProxy.OpenAI` in the login keychain with the same account. This entry takes priority. Passwords may sync through iCloud.
 

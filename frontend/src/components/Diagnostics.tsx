@@ -94,6 +94,23 @@ export default function Diagnostics({
     return () => window.clearTimeout(timer);
   }, [active, refresh]);
 
+  async function setup() {
+    setBusy(true);
+    setError("");
+    try {
+      const result = await fetchJson<{
+        configured?: boolean;
+        cancelled?: boolean;
+      }>(endpoint, post({ action: "setup" }));
+      if (result.cancelled) return;
+      if (!result.configured) throw Error("Unable to confirm the saved key.");
+      setConfigured(true);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not save the API key.");
+    } finally {
+      setBusy(false);
+    }
+  }
   async function open(action: string) {
     setError("");
     try {
@@ -155,9 +172,9 @@ export default function Diagnostics({
             type="button"
             className="button button--add"
             disabled={busy}
-            onClick={() => void open("open")}
+            onClick={() => void setup()}
           >
-            Open {manager}
+            {configured ? "Replace API key" : "Set API key"}
           </button>
           <button
             type="button"
@@ -168,8 +185,25 @@ export default function Diagnostics({
             Check key & refresh
           </button>
         </div>
-        <details open={!configured}>
-          <summary>Set up your OpenAI API key</summary>
+        {!configured && (
+          <small>
+            Choose Set API key and{" "}
+            {mac
+              ? "save the key in the macOS dialog"
+              : "enter the key in the Windows password field"}
+            . Never paste it into chat.
+          </small>
+        )}
+        <details>
+          <summary>Manual setup and credential management</summary>
+          <button
+            type="button"
+            className="button button--link"
+            disabled={busy}
+            onClick={() => void open("open")}
+          >
+            Open {manager}
+          </button>
           {mac ? (
             <>
               <p>
@@ -195,10 +229,7 @@ export default function Diagnostics({
               <code>SmartProxy</code> as the user name.
             </p>
           )}
-          <p>
-            Save the API key as the password, then check again. Never paste it
-            into chat.
-          </p>
+          <p>After manual changes, choose Check key & refresh.</p>
         </details>
         {error && <p role="alert">{error}</p>}
         <fieldset disabled={!configured || busy}>

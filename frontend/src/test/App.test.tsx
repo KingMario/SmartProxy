@@ -116,6 +116,7 @@ describe("App", () => {
     );
     const fallback = mockFetchJson.getMockImplementation() as typeof fetchJson;
     let configured = false;
+    let cancelled = true;
     const questions: unknown[] = [];
     mockFetchJson.mockImplementation((url: string, init?: RequestInit) => {
       if (url === "/api/status")
@@ -125,6 +126,12 @@ describe("App", () => {
         });
       if (url === "/api/diagnostics") {
         const data = JSON.parse(String(init?.body));
+        if (data.action === "setup") {
+          expect(data).toEqual({ action: "setup" });
+          if (cancelled) return Promise.resolve({ cancelled: true });
+          configured = true;
+          return Promise.resolve({ configured });
+        }
         if (data.action === "check")
           return Promise.resolve({
             configured,
@@ -156,8 +163,12 @@ describe("App", () => {
     const send = screen.getByRole("button", { name: "Send to OpenAI" });
     expect(send).toBeDisabled();
     await screen.findByText("site.test");
-    configured = true;
-    await user.click(screen.getByText("Check key & refresh"));
+    await user.click(screen.getByText("Set API key"));
+    expect(chat).toBeDisabled();
+    cancelled = false;
+    await user.click(screen.getByText("Set API key"));
+    cancelled = true;
+    await user.click(await screen.findByText("Replace API key"));
     await waitFor(() => expect(chat).toBeEnabled());
     await user.click(screen.getByRole("checkbox", { name: /site.test/ }));
     await user.type(chat, "Why?");

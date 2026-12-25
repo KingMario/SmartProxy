@@ -26,6 +26,8 @@ func desktopManager(p *ProxyServer) string {
 type diagnosticHandler struct {
 	proxy      *ProxyServer
 	readKey    func() string
+	prompt     func() (string, error)
+	save       func(string) error
 	interfaces func() ([]net.Interface, error)
 	client     *http.Client
 	busy       atomic.Bool
@@ -34,7 +36,7 @@ type diagnosticHandler struct {
 func newDiagnostics(p *ProxyServer) *diagnosticHandler {
 	// Always use the normal HTTP entry, including the user's explicit rules.
 	proxy := &url.URL{Scheme: "http", Host: fmt.Sprintf("127.0.0.1:%d", httpProxyPortConst)}
-	return &diagnosticHandler{proxy: p, readKey: readDiagnosticKey, interfaces: net.Interfaces, client: &http.Client{
+	return &diagnosticHandler{proxy: p, readKey: readDiagnosticKey, prompt: promptDiagnosticKey, save: saveDiagnosticKey, interfaces: net.Interfaces, client: &http.Client{
 		Transport: &http.Transport{Proxy: http.ProxyURL(proxy), DisableKeepAlives: true},
 		Timeout:   60 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}}
@@ -111,6 +113,12 @@ type diagnosis struct {
 
 var secretPattern = regexp.MustCompile(`sk-[a-zA-Z0-9_-]{12,}`)
 
+var errPromptCancelled = errors.New("cancelled")
+
+func validDiagnosticKey(key string) bool {
+	return len(key) <= 1280 && key != "" && secretPattern.FindString(key) == key
+}
+
 func (d *diagnosticHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if !allowObservation(w, r) {
 		return
@@ -143,12 +151,41 @@ func (d *diagnosticHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(204)
 		return
 	}
+	if q.Action == "setup" {
+		// The browser can only request the native dialog. It never supplies a key.
+		if q.Question != "" || len(q.Domains) > 0 || len(q.History) > 0 {
+			http.Error(w, "Invalid setup request", 400)
+			return
+		}
+		value, err := d.prompt()
+		if errors.Is(err, errPromptCancelled) {
+			w.Header().Set("Content-Type", "application/json")
+			json.NewEncoder(w).Encode(map[string]bool{"cancelled": true})
+			return
+		}
+		if err != nil {
+			http.Error(w, "Cannot open the system prompt. Use manual setup.", 500)
+			return
+		}
+		value = strings.TrimSpace(value)
+		if !validDiagnosticKey(value) {
+			http.Error(w, "Invalid key format. Your existing key was not changed.", 422)
+			return
+		}
+		if err = d.save(value); err != nil || d.readKey() != value {
+			http.Error(w, "Unable to verify the saved key. Check the system credential manager.", 500)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]bool{"configured": true})
+		return
+	}
 	if q.Action != "check" && q.Action != "ask" {
 		http.Error(w, "Invalid action", 400)
 		return
 	}
 	key := strings.TrimSpace(d.readKey())
-	configured := secretPattern.FindString(key) == key && key != ""
+	configured := validDiagnosticKey(key)
 	if q.Action == "check" {
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(map[string]any{"configured": configured, "rows": d.proxy.diagnosticRows()})

@@ -99,6 +99,55 @@ func TestDiagnosticPrivacyAndRules(t *testing.T) {
 	}
 }
 
+func TestNativeDiagnosticSetup(t *testing.T) {
+	const key = "sk-test-native-prompt-only"
+	const old = "sk-test-original-value"
+	for _, tc := range []struct {
+		name, value        string
+		promptErr, saveErr error
+		want               int
+		written            bool
+	}{
+		{"cancel", "", errPromptCancelled, nil, 200, false},
+		{"unavailable", "", io.EOF, nil, 500, false},
+		{"empty", "", nil, nil, 422, false},
+		{"invalid", key + "\nother", nil, nil, 422, false},
+		{"failed", key, nil, io.EOF, 500, false},
+		{"saved", key, nil, nil, 200, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			current := old
+			d := newDiagnostics(&ProxyServer{})
+			d.prompt = func() (string, error) { return tc.value, tc.promptErr }
+			d.save = func(v string) error {
+				if tc.saveErr == nil {
+					current = v
+				}
+				return tc.saveErr
+			}
+			d.readKey = func() string { return current }
+			req := httptest.NewRequest("POST", "http://127.0.0.1:5432/api/diagnostics", strings.NewReader(`{"action":"setup"}`))
+			req.RemoteAddr = "127.0.0.1:1234"
+			req.Header.Set("X-SmartProxy-Observe", "1")
+			w := httptest.NewRecorder()
+			d.ServeHTTP(w, req)
+			if w.Code != tc.want || strings.Contains(w.Body.String(), "sk-") {
+				t.Fatalf("unexpected response %d or credential disclosure", w.Code)
+			}
+			if tc.written {
+				if current != key || !strings.Contains(w.Body.String(), `"configured":true`) {
+					t.Fatal("not saved")
+				}
+			} else if current != old {
+				t.Fatal("existing credential changed")
+			}
+			if tc.promptErr == errPromptCancelled && !strings.Contains(w.Body.String(), `"cancelled":true`) {
+				t.Fatal("cancel not reported")
+			}
+		})
+	}
+}
+
 func TestNoServiceDiagnostics(t *testing.T) {
 	p := &ProxyServer{serviceMode: true}
 	mux := http.NewServeMux()
