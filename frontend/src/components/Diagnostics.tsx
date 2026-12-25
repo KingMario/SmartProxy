@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { InterfaceRule } from "../types";
 import { fetchJson } from "../utils";
 import "./Diagnostics.scss";
@@ -11,8 +11,30 @@ type Row = {
   success: number;
   timeouts: number;
   tlsFailed?: number;
+  lastSeen?: string;
   failures: Record<string, number>;
 };
+type HistoryWindow = { first: number; last: number; environment: string };
+type Snapshot = {
+  configured: boolean;
+  rows: Row[];
+  current?: string;
+  environments?: string[];
+  activity?: Record<string, { failed: number; attempts: number }>;
+  warning?: string;
+};
+const hourMs = 3600000;
+const hourFormat = new Intl.DateTimeFormat(undefined, {
+  month: "short",
+  day: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+  timeZoneName: "short",
+});
+function hourLabel(hour: number) {
+  return hourFormat.format(hour * hourMs);
+}
 type Suggestion = { domain: string; interface: string; reason: string };
 type Reply = { answer: string; suggestions: Suggestion[] };
 type Turn = { question: string; answer: string };
@@ -32,6 +54,19 @@ function toggle(values: string[], v: string) {
 }
 function normalized(rule: InterfaceRule) {
   return rule.domain.trim().toLowerCase().replace(/\.$/, "");
+}
+function matchedRule(rules: InterfaceRule[], host: string) {
+  let best: InterfaceRule | undefined;
+  for (const rule of rules) {
+    const domain = normalized(rule);
+    if (
+      domain &&
+      (host === domain || host.endsWith("." + domain)) &&
+      (!best || domain.length > normalized(best).length)
+    )
+      best = rule;
+  }
+  return best;
 }
 function mergeSuggestions(rules: InterfaceRule[], selected: Suggestion[]) {
   const next = [...rules];
@@ -58,7 +93,15 @@ export default function Diagnostics({
   const [configured, setConfigured] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [rows, setRows] = useState<Row[]>([]);
+  const [snapshot, setSnapshot] = useState<Snapshot>({
+    configured: false,
+    rows: [],
+  });
+  const { rows } = snapshot;
+  const [range, setRange] = useState<HistoryWindow>();
+  const requested = useRef<HistoryWindow | undefined>(undefined);
+  const nowHour = Math.floor(Date.now() / hourMs);
+  const hours = Array.from({ length: 168 }, (_, i) => nowHour - i);
   const [filter, setFilter] = useState("");
   const [domains, setDomains] = useState<string[]>([]);
   const [question, setQuestion] = useState("");
@@ -66,31 +109,48 @@ export default function Diagnostics({
   const [options, setOptions] = useState<Suggestion[]>([]);
   const [selected, setSelected] = useState<string[]>([]);
   const mac = manager === "Passwords";
-  const refresh = useCallback(async () => {
-    setBusy(true);
-    setError("");
-    setConfigured(false);
-    try {
-      const snapshot = await fetchJson<{ configured: boolean; rows: Row[] }>(
-        endpoint,
-        post({ action: "check" }),
-      );
-      setConfigured(snapshot.configured);
-      setRows(snapshot.rows);
-      setDomains((old) =>
-        old.filter((domain) => snapshot.rows.some((r) => r.domain === domain)),
-      );
+  const refresh = useCallback(
+    async (next: HistoryWindow | undefined, check = true) => {
+      setBusy(true);
+      setError("");
       setOptions([]);
       setSelected([]);
-    } catch {
-      setError("Credential check failed. Try again.");
-    } finally {
-      setBusy(false);
-    }
-  }, []);
+      if (check) setConfigured(false);
+      try {
+        const data = await fetchJson<Snapshot>(
+          endpoint,
+          post({ action: check ? "check" : "snapshot", window: next }),
+        );
+        if (check) setConfigured(data.configured);
+        if (next && !next.environment)
+          next = { ...next, environment: data.current ?? "" };
+        if (!check) {
+          setDomains([]);
+          setHistory([]);
+        }
+        requested.current = next;
+        setRange(next);
+        setSnapshot(data);
+        if (check)
+          setDomains((old) =>
+            old.filter((domain) => data.rows.some((r) => r.domain === domain)),
+          );
+      } catch (e) {
+        setError(
+          e instanceof Error ? e.message : "Could not refresh diagnostics.",
+        );
+      } finally {
+        setBusy(false);
+      }
+    },
+    [],
+  );
+  function changeRange(next?: HistoryWindow) {
+    void refresh(next, false);
+  }
   useEffect(() => {
     if (!active) return;
-    const timer = window.setTimeout(() => void refresh(), 0);
+    const timer = window.setTimeout(() => void refresh(requested.current), 0);
     return () => window.clearTimeout(timer);
   }, [active, refresh]);
 
@@ -128,7 +188,13 @@ export default function Diagnostics({
     try {
       const reply = await fetchJson<Reply>(
         endpoint,
-        post({ action: "ask", domains, question, history: history.slice(-6) }),
+        post({
+          action: "ask",
+          window: range,
+          domains,
+          question,
+          history: history.slice(-6),
+        }),
       );
       setHistory([...history, { question, answer: reply.answer }]);
       setQuestion("");
@@ -147,15 +213,10 @@ export default function Diagnostics({
     if (group) group.push(row);
     else groups.set(row.domain, [row]);
   }
-  const changes = options.filter(
-    (s) =>
-      !rules.some(
-        (r) =>
-          normalized(r) === s.domain &&
-          r.interface === s.interface &&
-          !r.fallback,
-      ),
-  );
+  const changes = options.filter((s) => {
+    const prior = matchedRule(rules, s.domain);
+    return prior?.interface !== s.interface || prior.fallback;
+  });
   return (
     <section className="panel diagnostics">
       <h2 className="panel__header">Connection diagnostics</h2>
@@ -180,7 +241,7 @@ export default function Diagnostics({
             type="button"
             className="button button--link"
             disabled={busy}
-            onClick={() => void refresh()}
+            onClick={() => void refresh(requested.current)}
           >
             Check key & refresh
           </button>
@@ -233,9 +294,104 @@ export default function Diagnostics({
         </details>
         {error && <p role="alert">{error}</p>}
         <fieldset disabled={!configured || busy}>
-          <legend>
-            Recent connections · 30 min · {domains.length}/20 selected
-          </legend>
+          <legend>Connections · {domains.length}/20 selected</legend>
+          <div className="diag-range">
+            <label>
+              Evidence
+              <select
+                value={range ? "history" : "live"}
+                onChange={(e) =>
+                  changeRange(
+                    e.target.value === "live"
+                      ? undefined
+                      : { first: nowHour - 23, last: nowHour, environment: "" },
+                  )
+                }
+              >
+                <option value="live">Live · 30 min</option>
+                <option value="history">Route History</option>
+              </select>
+            </label>
+            {range && (
+              <>
+                <label>
+                  Network
+                  <select
+                    value={range.environment}
+                    onChange={(e) =>
+                      changeRange({ ...range, environment: e.target.value })
+                    }
+                  >
+                    {[
+                      ...new Set([
+                        snapshot.current,
+                        ...(snapshot.environments ?? []),
+                        range.environment,
+                      ]),
+                    ]
+                      .filter((id) => id !== undefined)
+                      .map((id) => (
+                        <option key={id} value={id}>
+                          {id === snapshot.current ? "Current · " : ""}
+                          {id?.slice(0, 8) || "Unavailable"}
+                          {id &&
+                            snapshot.activity &&
+                            " · " +
+                              (snapshot.activity[id]?.failed ?? 0) +
+                              "/" +
+                              (snapshot.activity[id]?.attempts ?? 0) +
+                              " failed"}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+                <label>
+                  First hour
+                  <select
+                    value={range.first}
+                    onChange={(e) =>
+                      changeRange({ ...range, first: Number(e.target.value) })
+                    }
+                  >
+                    {hours
+                      .filter((h) => h <= range.last)
+                      .map((h) => (
+                        <option key={h} value={h}>
+                          {hourLabel(h)}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+                <label>
+                  Last hour
+                  <select
+                    value={range.last}
+                    onChange={(e) =>
+                      changeRange({ ...range, last: Number(e.target.value) })
+                    }
+                  >
+                    {hours
+                      .filter((h) => h >= range.first)
+                      .map((h) => (
+                        <option key={h} value={h}>
+                          {hourLabel(h)}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+              </>
+            )}
+          </div>
+          {range && (
+            <small>
+              Includes both hours in local time, up to 7 days. Changing the
+              range or network starts a new conversation. Historical failures
+              have no recorded stage.
+              {range.environment !== snapshot.current &&
+                " Other networks are for analysis only."}
+            </small>
+          )}
+          {snapshot.warning && <small role="status">{snapshot.warning}</small>}
           <input
             type="search"
             placeholder="Filter domains"
@@ -246,37 +402,51 @@ export default function Diagnostics({
           <div className="diag-list">
             {[...groups]
               .filter(([host]) => host.includes(filter.trim().toLowerCase()))
-              .map(([host, samples]) => (
-                <label key={host}>
-                  <input
-                    type="checkbox"
-                    checked={domains.includes(host)}
-                    disabled={domains.length >= 20 && !domains.includes(host)}
-                    onChange={() => {
-                      setDomains(toggle(domains, host));
-                      setOptions([]);
-                      setSelected([]);
-                    }}
-                  />
-                  <span>
-                    {host}
-                    {samples.map((r, i) => (
-                      <small key={i}>
-                        {r.entry} · {r.route} · {r.success}/{r.attempts}{" "}
-                        connected{" "}
-                        {Object.entries(r.failures).map(
-                          ([k, v]) => " · " + k + " ×" + v,
-                        )}
-                        {r.timeouts > 0 && " · timeout ×" + r.timeouts}
-                        {!!r.tlsFailed && " · TLS failed ×" + r.tlsFailed}
-                      </small>
-                    ))}
-                  </span>
-                </label>
-              ))}
+              .map(([host, samples]) => {
+                const rule = matchedRule(rules, host);
+                return (
+                  <label key={host}>
+                    <input
+                      type="checkbox"
+                      checked={domains.includes(host)}
+                      disabled={domains.length >= 20 && !domains.includes(host)}
+                      onChange={() => {
+                        setDomains(toggle(domains, host));
+                        setOptions([]);
+                        setSelected([]);
+                      }}
+                    />
+                    <span>
+                      {host}
+                      {rule && (
+                        <small>
+                          Rule in editor · {rule.domain} → {rule.interface} ·
+                          fallback {rule.fallback ? "on" : "off"}
+                        </small>
+                      )}
+                      {samples.map((r, i) => (
+                        <small key={i}>
+                          {range &&
+                            r.lastSeen &&
+                            new Date(r.lastSeen).toLocaleString() + " · "}
+                          {r.entry} · {r.route} · {r.success}/{r.attempts}{" "}
+                          connected{" "}
+                          {Object.entries(r.failures).map(
+                            ([k, v]) => " · " + k + " ×" + v,
+                          )}
+                          {r.timeouts > 0 && " · timeout ×" + r.timeouts}
+                          {!!r.tlsFailed && " · TLS failed ×" + r.tlsFailed}
+                        </small>
+                      ))}
+                    </span>
+                  </label>
+                );
+              })}
             {!rows.length && (
               <p>
-                No recent domain traffic. Reproduce the problem, then refresh.
+                {range
+                  ? "No retained domain traffic for this network and time range."
+                  : "No recent domain traffic. Reproduce the problem, then refresh."}
               </p>
             )}
           </div>
@@ -309,7 +479,7 @@ export default function Diagnostics({
           <fieldset disabled={busy || !configured}>
             <legend>Proposed rules · fallback off</legend>
             {changes.map((s) => {
-              const prior = rules.find((r) => normalized(r) === s.domain);
+              const prior = matchedRule(rules, s.domain);
               return (
                 <label key={s.domain}>
                   <input
@@ -320,7 +490,10 @@ export default function Diagnostics({
                   <span>
                     {s.domain} ·{" "}
                     {prior
-                      ? prior.interface +
+                      ? (normalized(prior) !== s.domain
+                          ? "Inherited from " + prior.domain + " · "
+                          : "") +
+                        prior.interface +
                         (prior.fallback ? " (fallback on)" : "")
                       : "New rule"}{" "}
                     → {s.interface}
@@ -363,8 +536,12 @@ export default function Diagnostics({
         </label>
         <small>
           Send shares your question, up to six previous turns, selected domains,
-          connection statistics, route IDs and log error counts with OpenAI. API
-          charges may apply. Raw logs stay local.
+          connection statistics, route IDs, matching saved rules (including
+          parent domains)
+          {range
+            ? " and the selected time range"
+            : " and log error counts"}{" "}
+          with OpenAI. API charges may apply. Raw logs stay local.
         </small>
         <button
           className="button button--primary"

@@ -27,6 +27,17 @@
     align-self: flex-start;
     white-space: normal;
   }
+  .diag-range {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr));
+    gap: 0.5rem;
+    label {
+      flex-direction: column;
+      min-width: 0;
+      padding: 0;
+    }
+    select {width: 100%; min-width: 0;}
+  }
   .diag-list {
     max-height: 14rem;
     overflow: auto;

@@ -71,13 +71,19 @@ type historyRow struct {
 	Stale bool `json:"stale"`
 }
 
+type historyActivity struct {
+	Attempts uint64 `json:"attempts"`
+	Failed   uint64 `json:"failed"`
+}
+
 type historyView struct {
-	Insights     *routeInsights `json:"insights,omitempty"`
-	Current      string         `json:"current"`
-	Environments []string       `json:"environments"`
-	Rows         []historyRow   `json:"rows"`
-	Warning      string         `json:"warning,omitempty"`
-	Saved        time.Time      `json:"saved"`
+	Activity     map[string]historyActivity `json:"-"`
+	Insights     *routeInsights             `json:"insights,omitempty"`
+	Current      string                     `json:"current"`
+	Environments []string                   `json:"environments"`
+	Rows         []historyRow               `json:"rows"`
+	Warning      string                     `json:"warning,omitempty"`
+	Saved        time.Time                  `json:"saved"`
 }
 
 type routeHistory struct {
@@ -162,6 +168,11 @@ func (h *routeHistory) pruneLocked(now time.Time) {
 }
 
 func (h *routeHistory) view(now time.Time, requested string) historyView {
+	return h.viewHours(now, requested, 0, 0)
+}
+
+// Bounds are inclusive UTC hours since epoch. An unbounded view also computes insights.
+func (h *routeHistory) viewHours(now time.Time, requested string, first, last int64) historyView {
 	h.mu.Lock()
 	h.pruneLocked(now)
 	v := historyView{Rows: []historyRow{}, Environments: []string{}, Warning: h.warning, Saved: h.saved}
@@ -173,15 +184,27 @@ func (h *routeHistory) view(now time.Time, requested string) historyView {
 		requested = v.Current
 	}
 	envs := map[string]bool{}
+	if last != 0 {
+		v.Activity = make(map[string]historyActivity)
+	}
 	var selected []historyBucket
 	for k, b := range h.buckets {
+		if last != 0 {
+			if k.Hour < first || k.Hour > last {
+				continue
+			}
+			activity := v.Activity[k.Environment]
+			activity.Attempts += b.Attempts
+			activity.Failed += b.Attempts - b.Success
+			v.Activity[k.Environment] = activity
+		}
 		envs[k.Environment] = true
 		if k.Environment == requested {
 			selected = append(selected, historyBucket{k, b})
 		}
 	}
 	h.mu.Unlock()
-	if e != nil && requested == e.id && len(e.profiles) > 0 {
+	if last == 0 && e != nil && requested == e.id && len(e.profiles) > 0 {
 		v.Insights = analyzeRoutes(now, e.profiles, selected)
 	}
 	// Keep aggregation and sorting off the dialers' critical path.
@@ -208,7 +231,13 @@ func (h *routeHistory) view(now time.Time, requested string) historyView {
 	for id := range envs {
 		v.Environments = append(v.Environments, id)
 	}
-	sort.Strings(v.Environments)
+	sort.Slice(v.Environments, func(i, j int) bool {
+		a, b := v.Environments[i], v.Environments[j]
+		if v.Activity[a].Failed != v.Activity[b].Failed {
+			return v.Activity[a].Failed > v.Activity[b].Failed
+		}
+		return a < b
+	})
 	for _, row := range groups {
 		row.Stale = !row.LastSeen.After(now.Add(-historyFresh))
 		v.Rows = append(v.Rows, *row)

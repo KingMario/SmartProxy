@@ -203,6 +203,90 @@ describe("App", () => {
     window.history.replaceState(null, "", "/");
   });
 
+  it("queries the selected history hours and filters inherited rules in the editor", async () => {
+    setupMocks({
+      zeroConfig: true,
+      interfaceRules: [
+        { domain: "Example.test.", interface: "vpn", fallback: false },
+        { domain: "dev.example.test", interface: "other", fallback: false },
+      ],
+    });
+    const fallback = mockFetchJson.getMockImplementation() as typeof fetchJson;
+    const hosts = ["api.example.test", "api.dev.example.test"];
+    let asked: unknown;
+    mockFetchJson.mockImplementation((url: string, init?: RequestInit) => {
+      if (url === "/api/status")
+        return Promise.resolve({
+          running: true,
+          credentialManager: "Credential Manager",
+        });
+      if (url !== "/api/diagnostics") return fallback(url, init);
+      const data = JSON.parse(String(init?.body));
+      if (data.action === "ask") {
+        asked = data;
+        return Promise.resolve({
+          answer: "Review exits",
+          suggestions: hosts.map((domain) => ({
+            domain,
+            interface: "vpn",
+            reason: "Suggestion for " + domain,
+          })),
+        });
+      }
+      return Promise.resolve({
+        configured: true,
+        current: "networkA",
+        environments: ["networkA", "networkB"],
+        activity: { networkB: { failed: 3, attempts: 10 } },
+        rows: data.window
+          ? hosts.map((domain) => ({
+              domain,
+              route: "vpn",
+              entry: "HTTP",
+              success: 1,
+              attempts: 1,
+              failures: {},
+            }))
+          : [],
+      });
+    });
+    await renderApp();
+    await user.click(await screen.findByRole("tab", { name: "Diagnostics" }));
+    await screen.findByText("OpenAI key detected");
+    await user.selectOptions(screen.getByLabelText("Evidence"), "history");
+    const first = await screen.findByLabelText<HTMLSelectElement>("First hour");
+    const end = Number(
+      (screen.getByLabelText("Last hour") as HTMLSelectElement).value,
+    );
+    expect(Number(first.value)).toBe(end - 23);
+    await user.selectOptions(first, String(end - 4));
+    for (const name of hosts)
+      await user.click(
+        screen.getByRole("checkbox", { name: new RegExp("^" + name) }),
+      );
+    await user.type(
+      screen.getByLabelText("Ask about selected connections"),
+      "Why?",
+    );
+    await user.click(screen.getByRole("button", { name: "Send to OpenAI" }));
+    expect(asked).toMatchObject({
+      window: { first: end - 4, last: end, environment: "networkA" },
+      domains: hosts,
+    });
+    expect(
+      await screen.findByText("Suggestion for api.dev.example.test"),
+    ).toBeVisible();
+    expect(screen.queryByText("Suggestion for api.example.test")).toBeNull();
+    expect(screen.getByText("networkB · 3/10 failed")).toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText("Network"), "networkB");
+    expect(screen.queryByText("Review exits")).toBeNull();
+    expect(
+      screen.getByText(/Other networks are for analysis only/),
+    ).toBeVisible();
+    expect(mockPost).not.toHaveBeenCalled();
+    window.history.replaceState(null, "", "/");
+  });
+
   it("saves optional interface rules without restoring legacy routing", async () => {
     setupMocks({ zeroConfig: true }, [{ index: 3, name: "vpn" }]);
     await renderApp();

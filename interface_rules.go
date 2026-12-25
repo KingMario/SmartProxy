@@ -42,6 +42,18 @@ func normalizeRules(rules []InterfaceRule) error {
 	}
 	return nil
 }
+
+// Most specific match, with subdomains only at a label boundary.
+func matchingInterfaceRule(host string, rules []InterfaceRule) InterfaceRule {
+	var match InterfaceRule
+	for _, r := range rules {
+		if len(r.Domain) > len(match.Domain) && (host == r.Domain || strings.HasSuffix(host, "."+r.Domain)) {
+			match = r
+		}
+	}
+	return match
+}
+
 func (p *ProxyServer) routeWithRules(host string, e *networkEpoch) outboundRoute {
 	base := automaticRoute(host, e)
 	p.mu.RLock()
@@ -54,12 +66,7 @@ func (p *ProxyServer) routeWithRules(host string, e *networkEpoch) outboundRoute
 	if localHost(host) || strings.HasSuffix(host, ".local") {
 		return base
 	}
-	var match InterfaceRule
-	for _, r := range rules {
-		if len(r.Domain) > len(match.Domain) && (host == r.Domain || strings.HasSuffix(host, "."+r.Domain)) {
-			match = r
-		}
-	}
+	match := matchingInterfaceRule(host, rules)
 	if match.Interface == "" {
 		return base
 	}
