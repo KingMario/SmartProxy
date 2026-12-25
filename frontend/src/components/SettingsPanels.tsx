@@ -45,7 +45,7 @@ export function QuickSettingsPanel({
 }: QuickSettingsPanelProps) {
   return (
     <section className="panel">
-      <header className="panel__header">General Settings</header>
+      <h2 className="panel__header">General Settings</h2>
       <div className="panel__body">
         <label className="switch" htmlFor="auto-start-toggle">
           <input
@@ -90,6 +90,7 @@ export function QuickSettingsPanel({
               checked={useDetectedSystemProxy && Boolean(detectedSystemProxy)}
               disabled={!detectedSystemProxy || isRefreshingSystemProxy}
               id="global-proxy-toggle"
+              aria-describedby="global-proxy-source-description"
               onChange={(event) => {
                 setUseDetectedSystemProxy(event.target.checked);
               }}
@@ -101,16 +102,16 @@ export function QuickSettingsPanel({
                 : detectedSystemProxy
                   ? `Global Proxy Detected (${detectedSystemProxy}). Use it as GFW Upstream Proxy?`
                   : "Global Proxy Not Detected in system HTTP proxy settings."}{" "}
-              <button
-                className="button button--link"
-                disabled={isRefreshingSystemProxy}
-                onClick={onRefreshSystemProxy}
-                type="button"
-              >
-                {isRefreshingSystemProxy ? "Refreshing..." : "Refresh"}
-              </button>
             </span>
           </label>
+          <button
+            className="button button--link"
+            disabled={isRefreshingSystemProxy}
+            onClick={onRefreshSystemProxy}
+            type="button"
+          >
+            {isRefreshingSystemProxy ? "Refreshing..." : "Refresh"}
+          </button>
           <p className="field-description" id="global-proxy-source-description">
             Source: Smart Proxy reads the OS-level HTTP proxy setting, not the
             Fixed HTTP Proxy tab.
@@ -222,7 +223,7 @@ export function GeneralSettingsPanel({
 }: GeneralSettingsPanelProps) {
   return (
     <section className="panel">
-      <header className="panel__header">Network &amp; DNS</header>
+      <h2 className="panel__header">Network &amp; DNS</h2>
       <div className="panel__body">
         <div className="status-card">
           Routing HTTP proxy: <strong>0.0.0.0:17890</strong>
@@ -384,7 +385,7 @@ export function HttpProxyPanel({
 }: HttpProxyPanelProps) {
   return (
     <section className="panel">
-      <header className="panel__header">Fixed-interface HTTP Proxy</header>
+      <h2 className="panel__header">Fixed-interface HTTP Proxy</h2>
       <div className="panel__body">
         <InterfaceSelector
           disabled={isLoading}
@@ -500,7 +501,7 @@ export function RulesSettingsPanel({
 }: RulesSettingsPanelProps) {
   return (
     <section className="panel">
-      <header className="panel__header">Routing Rules</header>
+      <h2 className="panel__header">Routing Rules</h2>
       <div className="panel__body">
         <div className="field">
           <label htmlFor="bypass-domains">Bypass Domains (Direct)</label>
@@ -554,6 +555,7 @@ export function RulesSettingsPanel({
 
         <div className="field">
           <button
+            className="button button--outline button--secondary"
             disabled={isLoading || isUpdatingGFWList}
             onClick={onUpdateGFWList}
             type="button"

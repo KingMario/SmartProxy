@@ -91,7 +91,10 @@ describe("InterfaceSelector", () => {
   it("shows 'Testing...' and disables Detect button while onDetect is pending", async () => {
     let resolve!: () => void;
     const onDetect = vi.fn(
-      () => new Promise<void>((r) => { resolve = r; }),
+      () =>
+        new Promise<void>((r) => {
+          resolve = r;
+        }),
     );
     render(<InterfaceSelector {...baseProps} onDetect={onDetect} />);
     await userEvent.click(screen.getByRole("button", { name: /detect/i }));
@@ -128,16 +131,16 @@ describe("InterfaceSelector", () => {
   });
 
   it("does not render Detect button when onDetect is not provided", () => {
-    const { onDetect: _omit, ...propsWithoutDetect } = baseProps;
-    render(<InterfaceSelector {...propsWithoutDetect} />);
+    render(<InterfaceSelector {...baseProps} onDetect={undefined} />);
     expect(
       screen.queryByRole("button", { name: /detect/i }),
     ).not.toBeInTheDocument();
   });
 
-  it("renders select without inline-control button when onDetect is absent", () => {
-    const { onDetect: _omit, ...propsWithoutDetect } = baseProps;
-    render(<InterfaceSelector {...propsWithoutDetect} />);
-    expect(screen.getByRole("combobox")).toBeInTheDocument();
+  it("keeps the interface label accessible without a Detect button", () => {
+    render(<InterfaceSelector {...baseProps} onDetect={undefined} />);
+    expect(
+      screen.getByRole("combobox", { name: baseProps.label }),
+    ).toBeInTheDocument();
   });
 });

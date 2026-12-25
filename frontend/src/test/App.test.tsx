@@ -121,6 +121,34 @@ describe("App", () => {
     await user.click(screen.getByText("Remove"));
     expect(screen.queryByLabelText("Domain")).toBeNull();
   });
+  it("keeps keyboard focus in the rule editor and names each removal", async () => {
+    setupMocks({
+      zeroConfig: true,
+      interfaceRules: [
+        { domain: "a.test", interface: "test", fallback: false },
+      ],
+    });
+    await renderApp();
+    const tab = screen.getByRole("tab", { name: "Interface Rules" });
+    await user.click(tab);
+    expect(tab).toHaveAttribute(
+      "aria-controls",
+      screen.getByRole("tabpanel").id,
+    );
+    const add = screen.getByRole("button", { name: "Add rule" });
+    add.focus();
+    await user.keyboard("{Enter}");
+    expect(screen.getByRole("group", { name: "Rule 2" })).toContainElement(
+      document.activeElement as HTMLElement,
+    );
+    expect(screen.getAllByLabelText("Domain")[1]).toHaveFocus();
+    await user.click(
+      screen.getByRole("button", { name: "Remove rule 1 for a.test" }),
+    );
+    expect(screen.getByLabelText("Domain")).toHaveFocus();
+    await user.click(screen.getByRole("button", { name: "Remove rule 1" }));
+    expect(add).toHaveFocus();
+  });
   it("shows automatic routing without legacy controls", async () => {
     setupMocks({ zeroConfig: true, vpnProtectionSupported: true });
     await renderApp();
@@ -346,7 +374,7 @@ describe("App", () => {
 
   // ── Toast auto-dismiss ────────────────────────────────────────────────────
 
-  it("auto-dismisses toast after 3 seconds", async () => {
+  it("keeps error messages available until dismissed", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: false });
     try {
       setupMocks();
@@ -369,6 +397,8 @@ describe("App", () => {
       await act(async () => {
         await vi.advanceTimersByTimeAsync(3000);
       });
+      expect(screen.getByRole("status")).toHaveTextContent("err");
+      fireEvent.click(screen.getByRole("button", { name: "Dismiss error" }));
       expect(screen.queryByRole("status")).not.toBeInTheDocument();
     } finally {
       vi.clearAllTimers();

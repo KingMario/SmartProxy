@@ -16,9 +16,9 @@
     color: inherit;
     font-size: 0.85rem;
     padding: 0.35rem 0.6rem;
-    border: 1px solid #8895a555;
+    border: 1px solid var(--control-edge);
     border-radius: 1rem;
-    &[aria-pressed="true"] { background: #1859ad; color: white; }
+    &[aria-pressed="true"] { background: #1859ad; color: white; text-decoration: underline; text-underline-offset: 0.2em; }
   }
   &__list {
     max-height: 52vh;
@@ -73,7 +73,8 @@
   &__options, &__options > div {
     display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem;
     justify-content: space-between;
-    select { width: auto; padding: 0.35rem; font-size: 0.85rem; }
+    min-width: 0;
+    select { width: auto; max-width: 100%; padding: 0.35rem; font-size: 0.85rem; }
   }
   &__metrics {
     grid-column: 2 / -1;

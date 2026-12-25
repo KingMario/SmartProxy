@@ -196,6 +196,9 @@ export default function ConnectionsPanel() {
               type="button"
               className="button button--outline button--secondary button--small"
               aria-label="Reverse sort direction"
+              aria-description={
+                descending ? "Currently descending" : "Currently ascending"
+              }
               disabled={!sort}
               onClick={() => setDescending((v) => !v)}
             >

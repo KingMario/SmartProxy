@@ -2,18 +2,19 @@
   font-variant-numeric: tabular-nums;
   &__views {
     display: flex;
+    flex-wrap: wrap;
     gap: 0.25rem;
     padding: 0.6rem 1rem;
     border-bottom: 1px solid #8895a544;
     button {
-      border: 0;
+      border: 1px solid var(--control-edge);
       border-radius: 0.35rem;
       padding: 0.45rem 0.75rem;
       color: inherit;
       background: transparent;
       cursor: pointer;
       font-size: 0.875rem;
-      &[aria-pressed="true"] { color: white; background: #1859ad; }
+      &[aria-pressed="true"] { color: white; background: #1859ad; text-decoration: underline; text-underline-offset: 0.2em; }
     }
   }
   &__history {
@@ -33,9 +34,10 @@
   h2 { margin: 0; font: inherit; }
   .panel__body { gap: 0.8rem; }
   &__meta, small { font-size: 0.8rem; }
-  small { display: block; font-weight: 400; opacity: 0.78; line-height: 1.5; }
+  small { display: block; font-weight: 400; line-height: 1.5; }
   label { display: inline-flex; gap: 0.35rem; align-items: center; }
-  input[type="checkbox"] { width: auto; }
+  input[type="checkbox"] { width: 1rem; height: 1rem; }
+  label { min-height: 1.5rem; }
   &__controls, &__metrics, summary, dl { display: grid; gap: 0.65rem; }
   &__controls { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
   &__metrics {

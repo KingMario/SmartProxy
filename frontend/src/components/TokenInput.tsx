@@ -55,6 +55,7 @@ function TokenInput({
             onClick={(event) => {
               event.stopPropagation();
               removeToken(token);
+              inputRef.current?.focus();
             }}
             type="button"
           >

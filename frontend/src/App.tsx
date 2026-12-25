@@ -82,11 +82,12 @@ function App() {
     : "○ Stopped";
 
   useEffect(() => {
-    const timeoutId = toast
-      ? window.setTimeout(() => {
-          setToast(null);
-        }, 3000)
-      : 0;
+    const timeoutId =
+      toast?.kind === "success"
+        ? window.setTimeout(() => {
+            setToast(null);
+          }, 3000)
+        : 0;
 
     return () => {
       if (timeoutId) {
@@ -363,7 +364,7 @@ function App() {
         }
       </span>
       <button
-        className="button button--small button--outline"
+        className="button button--small button--outline button--secondary"
         type="button"
         onClick={async () => {
           try {
@@ -405,6 +406,23 @@ function App() {
           statusText={statusText}
         />
 
+        {toast?.kind === "error" && (
+          <div className="error-notice">
+            <span role="status" aria-atomic="true">
+              {toast.message}
+            </span>
+            <button
+              type="button"
+              className="button button--small button--outline button--danger"
+              onClick={() => {
+                setToast(null);
+                document.getElementById("main-content")?.focus();
+              }}
+            >
+              Dismiss error
+            </button>
+          </div>
+        )}
         {portal?.state === "captive" && access}
         <div className="app-grid">
           <div className="settings-column">
@@ -416,9 +434,7 @@ function App() {
                   content:
                     automatic !== null ? (
                       <section className="panel">
-                        <header className="panel__header">
-                          Automatic routing
-                        </header>
+                        <h2 className="panel__header">Automatic routing</h2>
                         <div className="panel__body">
                           <p>
                             HTTP 17890 and SOCKS5 select an exit using the
@@ -591,7 +607,7 @@ function App() {
         </div>
       </main>
 
-      {toast ? (
+      {toast?.kind === "success" ? (
         <div
           aria-atomic="true"
           aria-live="polite"

@@ -34,7 +34,7 @@ function AppHeader({
             title="Start"
             type="button"
           >
-            ▶️
+            Start
           </button>
           <button
             aria-label="Restart"
@@ -46,7 +46,7 @@ function AppHeader({
             title="Restart"
             type="button"
           >
-            🔄
+            Restart
           </button>
           <button
             aria-label="Stop"
@@ -58,7 +58,7 @@ function AppHeader({
             title="Stop"
             type="button"
           >
-            ⏹️
+            Stop
           </button>
           <button
             aria-label={isSaving ? "Saving" : "Save"}
@@ -68,7 +68,7 @@ function AppHeader({
             title={isSaving ? "Saving" : "Save"}
             type="button"
           >
-            {isSaving ? "⏳" : "💾"}
+            {isSaving ? "Saving…" : "Save"}
           </button>
         </div>
       </div>

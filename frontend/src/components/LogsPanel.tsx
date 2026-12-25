@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 
 const FOLLOW_THRESHOLD_PX = 32;
 
@@ -13,11 +13,13 @@ function LogsPanel({
   onClearLogs,
   visibleLogs,
 }: LogsPanelProps) {
+  const [snapshot, setSnapshot] = useState<string[] | null>(null);
+  const lines = snapshot ?? visibleLogs;
   const logRef = useRef<HTMLDivElement>(null);
   const followLogs = useRef(true);
 
   useLayoutEffect(() => {
-    if (visibleLogs.length === 0) {
+    if (lines.length === 0) {
       followLogs.current = true;
     }
 
@@ -25,33 +27,49 @@ function LogsPanel({
     if (log && followLogs.current) {
       log.scrollTop = log.scrollHeight;
     }
-  }, [visibleLogs]);
+  }, [lines]);
 
   return (
     <section className="panel logs-panel">
       <header className="panel__header panel__header--split">
-        <span>Real-time Logs</span>
-        <button
-          className="button button--danger button--small button--outline"
-          disabled={isClearingLogs}
-          onClick={onClearLogs}
-          type="button"
-        >
-          {isClearingLogs ? "Clearing..." : "Clear"}
-        </button>
+        <h2 id="logs-title">Real-time Logs</h2>
+        <div className="log-actions">
+          <button
+            type="button"
+            className="button button--outline button--secondary button--small"
+            onClick={() => setSnapshot(snapshot ? null : visibleLogs)}
+          >
+            {snapshot ? "Resume logs" : "Pause logs"}
+          </button>
+          <button
+            className="button button--danger button--small button--outline"
+            disabled={isClearingLogs}
+            onClick={() => {
+              setSnapshot(null);
+              onClearLogs();
+            }}
+            type="button"
+          >
+            {isClearingLogs ? "Clearing..." : "Clear"}
+          </button>
+        </div>
       </header>
       <div className="panel__body panel__body--flush">
         <div
-          aria-live="polite"
+          aria-labelledby="logs-title"
+          tabIndex={0}
+          aria-live="off"
           className="log-console"
           onScroll={(event) => {
-            const { scrollHeight, scrollTop, clientHeight } = event.currentTarget;
-            followLogs.current = scrollHeight - scrollTop - clientHeight <= FOLLOW_THRESHOLD_PX;
+            const { scrollHeight, scrollTop, clientHeight } =
+              event.currentTarget;
+            followLogs.current =
+              scrollHeight - scrollTop - clientHeight <= FOLLOW_THRESHOLD_PX;
           }}
           ref={logRef}
           role="log"
         >
-          {visibleLogs.map((line, index) => (
+          {lines.map((line, index) => (
             <div key={`${line}-${index}`}>{line}</div>
           ))}
         </div>

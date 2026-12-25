@@ -72,6 +72,7 @@ function SettingsTabs({ sections }: { sections: SettingsSection[] }) {
         {sections.map((section, index) => (
           <button
             aria-selected={index === activeIndex}
+            aria-controls={`${id}-panel-${section.id}`}
             className="settings-tabs__tab"
             {...(index === activeIndex ? { focusgroupstart: "" } : {})}
             id={`${id}-tab-${section.id}`}
@@ -88,6 +89,7 @@ function SettingsTabs({ sections }: { sections: SettingsSection[] }) {
       <div className="settings-tabs__panels">
         {sections.map((section, index) => (
           <div
+            id={`${id}-panel-${section.id}`}
             aria-labelledby={`${id}-tab-${section.id}`}
             hidden={index !== activeIndex}
             key={section.id}

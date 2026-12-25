@@ -10,6 +10,18 @@ const baseProps = {
 };
 
 describe("LogsPanel", () => {
+  it("lets keyboard users pause log updates and resume at the latest sample", async () => {
+    const { rerender } = render(
+      <LogsPanel {...baseProps} visibleLogs={["first"]} />,
+    );
+    const log = screen.getByRole("log", { name: "Real-time Logs" });
+    expect(log).toHaveAttribute("tabindex", "0");
+    await userEvent.click(screen.getByRole("button", { name: "Pause logs" }));
+    rerender(<LogsPanel {...baseProps} visibleLogs={["second"]} />);
+    expect(log).toHaveTextContent("first");
+    await userEvent.click(screen.getByRole("button", { name: "Resume logs" }));
+    expect(log).toHaveTextContent("second");
+  });
   it("renders each log line", () => {
     render(<LogsPanel {...baseProps} visibleLogs={["line 1", "line 2"]} />);
     expect(screen.getByText("line 1")).toBeInTheDocument();
@@ -22,7 +34,9 @@ describe("LogsPanel", () => {
   });
 
   it("follows new logs near the bottom, pauses when scrolled up, and resumes at the bottom", () => {
-    const { rerender } = render(<LogsPanel {...baseProps} visibleLogs={["line 1"]} />);
+    const { rerender } = render(
+      <LogsPanel {...baseProps} visibleLogs={["line 1"]} />,
+    );
     const log = screen.getByRole("log");
     let height = 300;
     Object.defineProperties(log, {
