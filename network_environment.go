@@ -70,6 +70,7 @@ func (p *ProxyServer) refreshEnvironment() {
 	// An intervening notification invalidates this snapshot and schedules another.
 	next := &networkEpoch{id: id, profiles: profiles, physical: physical, paths: paths}
 	if p.zeroConfig && physical != "" {
+		next.privateNames = &privateDNSNames{}
 		next.portal = &portalState{state: portalChecking}
 	}
 	if h.current.CompareAndSwap(before, next) {

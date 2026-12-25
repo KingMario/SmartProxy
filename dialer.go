@@ -141,18 +141,7 @@ func (p *ProxyServer) dialResolved(ctx context.Context, targetAddr string, route
 	doneDNS := trace.startDNS()
 	var ips []string
 	if p.zeroConfig && route.iface != "" {
-		// Allow split DNS to resolve private names before querying the physical NIC.
-		if trace.epoch != nil && (len(trace.epoch.paths.split) > 0 || len(trace.epoch.paths.hosts) > 0) {
-			var resolved []string
-			resolved, err = p.dnsResolver().lookup(ctx, host, outboundRoute{}, interfaceInfo{})
-			ips = internalAnswers(resolved, trace.epoch.paths)
-			if err != nil {
-				trace.route = "System"
-			}
-		}
-		if err == nil && len(ips) == 0 {
-			ips, err = p.lookupFixedDNS(ctx, host, info, Config{})
-		}
+		ips, err = p.lookupAutomaticDNS(ctx, host, info, trace)
 	} else {
 		ips, err = p.dnsResolver().lookup(ctx, host, route, info)
 	}

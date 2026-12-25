@@ -23,11 +23,12 @@ const (
 )
 
 type networkEpoch struct {
-	portal   *portalState
-	paths    routeTopology
-	physical string
-	id       string
-	profiles []adapterProfile
+	privateNames *privateDNSNames
+	portal       *portalState
+	paths        routeTopology
+	physical     string
+	id           string
+	profiles     []adapterProfile
 }
 
 type historyKey struct {

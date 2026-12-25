@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"golang.org/x/net/dns/dnsmessage"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -95,6 +96,12 @@ func TestAutomaticHTTPFallbackForwardsOnce(t *testing.T) {
 	var served atomic.Int32
 	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		served.Add(1)
+		// Consume the entire POST before closing the connection. An unread
+		// body can cause a TCP reset before the client receives the 204.
+		body, err := io.ReadAll(r.Body)
+		if err != nil || r.Method != http.MethodPost || string(body) != "only once" {
+			t.Errorf("unexpected request: %s %q (%v)", r.Method, body, err)
+		}
 		w.WriteHeader(204)
 	}))
 	defer origin.Close()

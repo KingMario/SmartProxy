@@ -234,7 +234,7 @@ Installer script location:
 
 ### VPN Connection Protection
 
-Public destinations start on a physical interface unless recent history favors an available alternative. Local and private destinations use the OS. When specific routes are present, automatic routing checks system DNS for private and specifically routed addresses before using the selected interface’s IPv4 DNS servers. A system DNS error during this check stops resolution. The fixed HTTP listener uses physical DNS directly.
+Public destinations start on a physical interface unless recent history favors an available alternative. Local and private destinations use the OS. When specific routes are present, automatic HTTP and SOCKS5 give system DNS up to 1.2 seconds to return private or specifically routed addresses. On failure, the selected interface's IPv4 DNS can still resolve the target. Names previously resolved to internal addresses on this network stay on system DNS during failures. This bounded memory resets on network changes. A new name may reach the interface resolver during an outage, including a previously unseen internal name. The fixed HTTP listener uses physical DNS directly.
 
 Public host routes through the physical interface keep their literal IP destinations off the alternative. Other specific routes stay under OS control. The proxy cannot reliably distinguish first-time VPN login requests from ordinary HTTPS. It does not modify routes or control direct TCP, UDP or kernel tunnels. Name-based rules and elevated helpers are unnecessary for this stage.
 

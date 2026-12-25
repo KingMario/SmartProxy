@@ -36,18 +36,20 @@ type dnsCacheEntry struct {
 }
 
 type routedDNSResolver struct {
-	mu         sync.Mutex
-	generation uint64
-	cache      map[dnsCacheKey]dnsCacheEntry
-	clients    map[dnsBinding]*http.Client
-	now        func() time.Time
-	fixed      bool
-	newClient  func(string, []string, interfaceInfo) *http.Client
+	systemLookup func(context.Context, string) ([]net.IPAddr, error)
+	mu           sync.Mutex
+	generation   uint64
+	cache        map[dnsCacheKey]dnsCacheEntry
+	clients      map[dnsBinding]*http.Client
+	now          func() time.Time
+	fixed        bool
+	newClient    func(string, []string, interfaceInfo) *http.Client
 }
 
 func newRoutedDNSResolver() *routedDNSResolver {
 	return &routedDNSResolver{
-		cache: make(map[dnsCacheKey]dnsCacheEntry), clients: make(map[dnsBinding]*http.Client),
+		systemLookup: net.DefaultResolver.LookupIPAddr,
+		cache:        make(map[dnsCacheKey]dnsCacheEntry), clients: make(map[dnsBinding]*http.Client),
 		now: time.Now, newClient: newBoundDNSClient,
 	}
 }
@@ -185,7 +187,7 @@ func (r *routedDNSResolver) lookup(ctx context.Context, host string, route outbo
 		}
 	}
 	if u == nil {
-		addresses, err := net.DefaultResolver.LookupIPAddr(ctx, host)
+		addresses, err := r.systemLookup(ctx, host)
 		if err != nil {
 			return nil, err
 		}

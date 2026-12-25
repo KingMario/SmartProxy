@@ -27,6 +27,8 @@ type qualityKey struct {
 
 // One trace per logical dial. Retries add time, never extra outcomes.
 type dialTrace struct {
+	// Shared only between interface attempts for this one target.
+	systemDNSErr error
 	shortAttempt bool
 	epoch        *networkEpoch
 	route        string

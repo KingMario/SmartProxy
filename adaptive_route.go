@@ -89,7 +89,7 @@ func (p *ProxyServer) adaptiveDial(entry, host, target string, route outboundRou
 		return conn, err, route.iface == route.alternative
 	}
 	p.quality.record(*start, key, *trace, nil, err)
-	*trace = dialTrace{epoch: epoch}
+	*trace = dialTrace{epoch: epoch, systemDNSErr: trace.systemDNSErr}
 	*start = time.Now()
 	route.iface = other
 	conn, err = dial(host, target, route, trace)
