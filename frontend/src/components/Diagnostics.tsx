@@ -3,6 +3,8 @@ import type { InterfaceRule } from "../types";
 import { fetchJson } from "../utils";
 import { relatedDomains, type DomainObservation } from "./relatedDomains";
 import "./Diagnostics.scss";
+import { BrowserEvidence } from "./BrowserEvidence";
+import { inPeriod, matchingRequests, type BrowserRow } from "./browserReport";
 
 import {
   diagnosticQuestion,
@@ -99,6 +101,18 @@ export default function Diagnostics({
   const hours = Array.from({ length: 168 }, (_, i) => nowHour - i);
   const [filter, setFilter] = useState("");
   const [domains, setDomains] = useState<string[]>([]);
+  const [report, setReport] = useState<BrowserRow[]>([]);
+  const [attachment, setAttachment] = useState<BrowserRow[]>();
+  const attach = !!attachment;
+  const period = inPeriod(report, range);
+  const preview = attachment ?? matchingRequests(period, domains);
+  function setAttach(enabled: boolean) {
+    setAttachment(enabled ? preview : undefined);
+  }
+  function replaceReport(rows: BrowserRow[]) {
+    setAttach(false);
+    setReport(rows);
+  }
   const [question, setQuestion] = useState("");
   const [history, setHistory] = useState<Turn[]>([]);
   const [options, setOptions] = useState<Suggestion[]>([]);
@@ -126,6 +140,7 @@ export default function Diagnostics({
         requested.current = next;
         setRange(next);
         setSnapshot(data);
+        setAttachment(undefined);
         if (check)
           setDomains((old) =>
             old.filter((domain) => data.rows.some((r) => r.domain === domain)),
@@ -176,6 +191,7 @@ export default function Diagnostics({
     }
   }
   async function ask() {
+    setAttach(false);
     setBusy(true);
     setError("");
     setSelected([]);
@@ -189,6 +205,7 @@ export default function Diagnostics({
           domains,
           question,
           history: history.slice(-6),
+          browser: attach && preview.length ? preview : undefined,
         }),
       );
       setHistory([...history, { question, answer: reply.answer }]);
@@ -218,13 +235,17 @@ export default function Diagnostics({
   function toggleDomain(host: string) {
     if (domains.length >= 20 && !domains.includes(host)) return;
     setDomains(toggle(domains, host));
+    setAttach(false);
     setOptions([]);
     setSelected([]);
   }
-  const questionSuggestion = diagnosticQuestion(
-    domains.flatMap((host) => groups.get(host) ?? []),
-    !!range,
-  );
+  const questionSuggestion =
+    attach && preview.length
+      ? "Compare the browser requests with proxy observations. Which delays or HTTP errors could explain the symptoms, and what should I verify next?"
+      : diagnosticQuestion(
+          domains.flatMap((host) => groups.get(host) ?? []),
+          !!range,
+        );
   const changes = options.filter((s) => {
     const prior = matchedRule(rules, s.domain);
     return prior?.interface !== s.interface || prior.fallback;
@@ -513,6 +534,17 @@ export default function Diagnostics({
               </ul>
             </div>
           )}
+          <BrowserEvidence
+            rows={report}
+            period={period}
+            matches={preview}
+            domains={domains}
+            available={groups}
+            toggle={toggleDomain}
+            attach={attach}
+            setAttach={setAttach}
+            replace={replaceReport}
+          />
         </fieldset>
         <div aria-live="polite">
           {history.map((t, i) => (
@@ -533,6 +565,7 @@ export default function Diagnostics({
               setSelected([]);
               setQuestion("");
               setDomains([]);
+              replaceReport([]);
             }}
           >
             Clear conversation
@@ -626,6 +659,9 @@ export default function Diagnostics({
           {range
             ? " and the selected time range"
             : " and log error counts"}{" "}
+          {attach && preview.length
+            ? "and " + preview.length + " previewed browser records "
+            : null}
           with OpenAI. API charges may apply. Raw logs stay local.
         </small>
         <button

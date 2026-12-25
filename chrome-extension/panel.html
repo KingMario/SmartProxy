@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>SmartProxy Diagnostics</title>
+  <link rel="stylesheet" href="panel.css" />
+  <main>
+    <h1>SmartProxy <span>· Network diagnostics</span></h1>
+    <p>
+      Start, reload this tab and reproduce the problem. Stop before navigating
+      elsewhere. Recording continues across navigation in this tab for up to 5
+      minutes or 1,000 completed requests.
+    </p>
+    <div class="actions">
+      <button id="start">Start recording</button
+      ><button id="stop" disabled>Stop</button
+      ><button id="save" disabled>Export JSON</button
+      ><button id="clear" disabled>Clear</button>
+    </div>
+    <p role="status" id="state">Ready</p>
+    <p>
+      Local only. Export includes listed domains, start times (local display),
+      request types, status, protocol, error categories and timings in ms. No
+      paths, query strings, headers or bodies. Review domains before sharing.
+      Import in SmartProxy → Diagnostics.
+    </p>
+    <div class="scroll" tabindex="0" role="region" aria-label="Request preview">
+      <table>
+        <thead>
+          <tr>
+            <th>Start</th>
+            <th>Domain</th>
+            <th>Type</th>
+            <th>HTTP</th>
+            <th>Protocol</th>
+            <th>Issue</th>
+            <th>Total</th>
+            <th>Wait</th>
+            <th>DNS</th>
+            <th>Connect¹</th>
+            <th>TLS</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <p>
+      ¹ Connect includes TLS. Wait is the server response wait after sending.
+      Dashes indicate unavailable data. A missing status alone does not prove
+      failure.
+    </p>
+  </main>
+  <script type="module" src="panel.mjs"></script>
+</html>

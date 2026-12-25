@@ -1,4 +1,19 @@
 .diagnostics {
+  .browser-report {
+    input[type="file"] {
+      max-width: 100%;
+    }
+    .browser-preview {
+      max-height: 12rem;
+      overflow: auto;
+      margin-block: 0.6rem;
+    }
+    .browser-preview label,
+    .browser-preview div {
+      display: block;
+      padding-block: 0.3rem;
+    }
+  }
   overflow-wrap: anywhere;
   .panel__body,
   fieldset {

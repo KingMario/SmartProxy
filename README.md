@@ -288,6 +288,16 @@ Choose an evidence source before selecting up to 20 domains. Include a working c
 
 A successful TCP connection or likely TLS handshake cannot establish whether an HTTPS site blocked a request. Review the proposed exit and affected subdomains. **Review in Interface Rules** updates the draft with fallback disabled. Check existing unsaved changes before clicking **Save**. Only new connections use the saved rules.
 
+### Optional Chrome network evidence
+
+1. Open `chrome://extensions`, enable Developer mode and choose **Load unpacked**. Select the [chrome-extension](chrome-extension) directory containing manifest.json. No extension build is required. Reopen DevTools if it was already open.
+2. In the affected tab open DevTools → **SmartProxy** (look under the overflow menu). Click **Start recording**, reload and reproduce the problem. Click **Stop** before browsing elsewhere. Recording follows navigations in this tab for up to five minutes or 1,000 completed HTTP(S) requests with DNS names. **Clear** discards the panel buffer. Closing DevTools also discards it.
+3. Review the table and choose **Export JSON**. This creates a local file containing domain names, timestamps, resource types, status codes, protocol, error categories and timings. Domain names may identify private services. Delete the file after use. The extension has no host permissions or network upload code. It does not export full URLs, headers, cookies, bodies, form values or console messages.
+4. In the updated desktop **Diagnostics** select Live or the appropriate Route History hours and network. Expand **Chrome network report** and import the JSON. The preview is local. Choose domains with matching proxy data, review up to 40 requests (errors first, then slowest) and check **Attach preview to next question only** before sending. Changing domains resets consent. A follow-up may still include the previous answer in conversation history.
+5. Include observed symptoms such as a disabled button or a verification error code in your question. Omit login details. Browser evidence and proxy statistics overlap by host and time only. Direct or cached requests may have no corresponding proxy connection. A missing status or timing is inconclusive. Connect includes TLS and Wait measures time after sending until the response starts. A downloaded script may still fail during execution.
+
+Run `node --test chrome-extension.test.mjs` with Node 24 after installing frontend dependencies to test the panel with simulated DevTools events and the report importer.
+
 ## 📝 License
 
 Copyright © 2026-2027 MarioStudio.

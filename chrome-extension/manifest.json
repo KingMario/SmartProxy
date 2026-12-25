@@ -1,0 +1,7 @@
+{
+  "manifest_version": 3,
+  "name": "SmartProxy Diagnostics",
+  "version": "1.0.0",
+  "description": "Review request timings and HTTP failures for the inspected tab and export a limited report for SmartProxy.",
+  "devtools_page": "devtools.html"
+}

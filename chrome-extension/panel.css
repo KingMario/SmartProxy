@@ -1,0 +1,60 @@
+html {
+  color-scheme: light dark;
+  font: 14px/1.5 system-ui;
+}
+main {
+  margin: 16px;
+}
+h1 {
+  font-size: 20px;
+}
+span,
+#state {
+  color: light-dark(#174ea6, #a8c7fa);
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+button {
+  padding: 7px 14px;
+  font: inherit;
+  border: 1px solid;
+  border-radius: 6px;
+}
+button:enabled {
+  cursor: pointer;
+}
+#start:enabled {
+  background: #174ea6;
+  color: white;
+}
+:focus-visible {
+  outline: 3px solid light-dark(#174ea6, #a8c7fa);
+  outline-offset: 2px;
+}
+.scroll {
+  max-height: 60vh;
+  overflow: auto;
+}
+table {
+  width: 100%;
+  border-spacing: 0;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+td,
+th {
+  padding: 6px 10px;
+  white-space: nowrap;
+  border-bottom: 1px solid light-dark(#ddd, #444);
+}
+th {
+  position: sticky;
+  top: 0;
+  background: Canvas;
+}
+.problem {
+  color: light-dark(#a02010, #ffb4a8);
+}
