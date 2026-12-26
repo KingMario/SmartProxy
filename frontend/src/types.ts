@@ -8,7 +8,16 @@ export type InterfaceRule = {
   interface: string;
   fallback: boolean;
 };
+export type HybridOptions = {
+  fixedHTTP?: boolean;
+  useDNS?: boolean;
+  default?: { endpoint: string; bootstrap: string[] | null };
+  gfw?: { endpoint: string; bootstrap: string[] | null };
+  useUpstream?: boolean;
+  upstream?: string;
+};
 export type ConfigResponse = {
+  hybrid?: HybridOptions;
   interfaceRules?: InterfaceRule[];
   zeroConfig?: boolean;
   vpnProtectionSupported?: boolean;
@@ -39,6 +48,7 @@ export type ConfigResponse = {
 };
 
 export type FormState = {
+  hybrid?: HybridOptions;
   interfaceRules?: InterfaceRule[];
   autoAlternative?: string;
   defaultDNS: string;

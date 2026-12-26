@@ -35,9 +35,9 @@ export default function InterfaceRules({
             including subdomains. Unmatched domains use automatic routing.
           </p>
           <p>
-            Fallback allows automatic routing if the selected interface
-            disconnects. Leave it off to block matching connections while
-            disconnected.
+            Fallback allows Hybrid routing if a selected interface is
+            unavailable. For Auto VPN it allows the system route when no VPN
+            connects. Leave it off to block fallback.
           </p>
           <p>
             Private destinations, specific system routes, network sign-in and
@@ -93,7 +93,10 @@ export default function InterfaceRules({
                         onChange={(e) => update({ interface: e.target.value })}
                       >
                         <option value="">Select interface</option>
+                        <option value="@physical">Auto physical</option>
+                        <option value="@vpn">Auto VPN</option>
                         {rule.interface &&
+                          !["@physical", "@vpn"].includes(rule.interface) &&
                           !interfaces.some(
                             (a) => a.name === rule.interface,
                           ) && (

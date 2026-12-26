@@ -38,6 +38,10 @@ func serveEmbeddedFrontend(w http.ResponseWriter, r *http.Request) {
 		requestPath = "index.html"
 	}
 
+	if requestPath == "licenses/gfwlist.txt" {
+		http.ServeContent(w, r, "gfwlist.txt", time.Time{}, bytes.NewReader(bundledList))
+		return
+	}
 	if strings.HasPrefix(requestPath, "api/") {
 		http.NotFound(w, r)
 		return

@@ -35,7 +35,10 @@ func systemRoutes() []routeEntry {
 	return routes
 }
 
-func physicalExits() []string {
+func physicalExits() []string { _, best := hardwareExits(); return best }
+
+func hardwareExits() ([]string, []string) {
+	var all []string
 	var names []string
 	best := ^uint32(0)
 	_, _, err := inspectAdapters(func(a *windows.IpAdapterAddresses, name string) {
@@ -50,6 +53,7 @@ func physicalExits() []string {
 		}
 		for g := a.FirstGatewayAddress; g != nil; g = g.Next {
 			if ip := g.Address.IP().To4(); ip != nil && ip.IsGlobalUnicast() {
+				all = append(all, name)
 				if a.Ipv4Metric < best {
 					names = nil
 					best = a.Ipv4Metric
@@ -62,7 +66,7 @@ func physicalExits() []string {
 		}
 	})
 	if err != nil {
-		return nil
+		return nil, nil
 	}
-	return names
+	return all, names
 }

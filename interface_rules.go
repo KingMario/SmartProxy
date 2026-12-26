@@ -56,25 +56,61 @@ func matchingInterfaceRule(host string, rules []InterfaceRule) InterfaceRule {
 
 func (p *ProxyServer) routeWithRules(host string, e *networkEpoch) outboundRoute {
 	base := automaticRoute(host, e)
-	p.mu.RLock()
-	rules := p.Config.InterfaceRules
-	p.mu.RUnlock()
-	if len(rules) == 0 || base.rule == "VPN protection" || net.ParseIP(host) != nil {
+	if base.rule == "VPN protection" || net.ParseIP(host) != nil {
 		return base
 	}
 	host = strings.ToLower(strings.TrimSuffix(host, "."))
-	if localHost(host) || strings.HasSuffix(host, ".local") {
+	if !strings.Contains(host, ".") || localHost(host) || strings.HasSuffix(host, ".local") {
 		return base
 	}
-	match := matchingInterfaceRule(host, rules)
-	if match.Interface == "" {
-		return base
+	p.mu.RLock()
+	match := matchingInterfaceRule(host, p.Config.InterfaceRules)
+	settings := p.Config.Hybrid
+	gfw := p.isGFWDomainLocked(host)
+	p.mu.RUnlock()
+	if e != nil && e.privateNames.known(host, false) {
+		return outboundRoute{rule: "System"}
 	}
-	if match.Fallback {
+	switch match.Interface {
+	case "@physical":
+		if e != nil && e.physical != "" {
+			return outboundRoute{rule: manualRule, iface: e.physical}
+		}
+		if !match.Fallback {
+			return outboundRoute{rule: manualRule, exits: []string{}}
+		}
+	case "@vpn":
+		gfw = true
+	case "":
+	default:
+		if !match.Fallback {
+			return outboundRoute{rule: manualRule, iface: match.Interface}
+		}
 		info, err := p.resolveInterface(match.Interface, true)
-		if err != nil || info.index <= 0 || info.ip == "" {
-			return base
+		if err == nil && info.index > 0 && info.ip != "" {
+			return outboundRoute{rule: manualRule, iface: match.Interface}
 		}
 	}
-	return outboundRoute{rule: manualRule, iface: match.Interface}
+	route := outboundRoute{rule: "Default", iface: base.iface, exits: e.candidates(gfw)}
+	dns := settings.Default
+	if gfw {
+		route.rule = "GFW"
+		route.fallback = true
+		dns = settings.GFW
+		if match.Interface == "@vpn" {
+			route.rule = manualRule
+			route.fallback = match.Fallback
+		} else if settings.UseUpstream {
+			route.upstream = settings.Upstream
+		}
+		if route.exits == nil {
+			route.exits = []string{}
+		}
+	} else if len(route.exits) == 0 {
+		return base
+	}
+	if settings.UseDNS {
+		route.dns, route.bootstrap = dns.Endpoint, dns.Bootstrap
+	}
+	return route
 }

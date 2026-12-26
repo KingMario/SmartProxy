@@ -54,3 +54,8 @@ func physicalExits() []string {
 	}
 	return exits
 }
+
+func hardwareExits() ([]string, []string) {
+	exits := physicalExits()
+	return exits, exits
+}

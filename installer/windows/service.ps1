@@ -51,6 +51,7 @@ try {
         $settings=@{port=[int]$cfg.port;autoStart=[bool]$cfg.autoStart;verboseLog=[bool]$cfg.verboseLog}
         if ($settings.port -lt 1 -or $settings.port -gt 65535) {throw 'Invalid port'}
         if ($cfg.interfaceRules) { $settings.interfaceRules=$cfg.interfaceRules }
+        if ($cfg.hybrid) { $settings.hybrid=$cfg.hybrid }
         [IO.File]::WriteAllText("$state\config.json", ($settings | ConvertTo-Json -Depth 5))
     }
     Start-Service SmartProxy

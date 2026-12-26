@@ -344,8 +344,7 @@ export default function RouteHistory() {
           Saved locally every 30 seconds and on normal exit. Groups are stale
           after 24 hours without an attempt. Averages use successful setups
           across retained hours. Up to 4,096 hourly groups are kept across
-          networks. Automatic routing requires an alternative interface in
-          Network &amp; DNS.
+          networks. Hybrid routing discovers eligible exits automatically.
         </small>
       </div>
     </>

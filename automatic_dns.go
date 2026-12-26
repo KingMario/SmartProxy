@@ -37,12 +37,15 @@ func (p *ProxyServer) lookupAutomaticDNS(ctx context.Context, host string, info 
 	})
 }
 
-func (r *routedDNSResolver) resolveAutomatic(ctx context.Context, host string, trace *dialTrace, lookupInterface func() ([]string, error)) ([]string, error) {
+// Run once before a race. A private system answer must be handled before
+// disclosing the name to any other resolver.
+func (r *routedDNSResolver) checkPrivate(ctx context.Context, host string, trace *dialTrace) ([]string, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	e := trace.epoch
-	if trace.systemDNSErr == nil && e != nil && (len(e.paths.split) > 0 || len(e.paths.hosts) > 0) {
+	if !trace.systemChecked && trace.systemDNSErr == nil && e != nil && (len(e.paths.split) > 0 || len(e.paths.hosts) > 0 || e.privateNames.known(host, false)) {
+		trace.systemChecked = true
 		// Reserve time for the interface lookup and TCP in the four-second first attempt.
 		check := ctx
 		if !e.privateNames.known(host, false) {
@@ -69,6 +72,14 @@ func (r *routedDNSResolver) resolveAutomatic(ctx context.Context, host string, t
 		trace.route = "System"
 		return nil, systemErr
 	}
+	return nil, nil
+}
+
+func (r *routedDNSResolver) resolveAutomatic(ctx context.Context, host string, trace *dialTrace, lookupInterface func() ([]string, error)) ([]string, error) {
+	if ips, err := r.checkPrivate(ctx, host, trace); err != nil || len(ips) > 0 {
+		return ips, err
+	}
+	e, systemErr := trace.epoch, trace.systemDNSErr
 	ips, err := lookupInterface()
 	if err != nil && systemErr != nil {
 		return nil, errors.Join(fmt.Errorf("system DNS: %w", systemErr), fmt.Errorf("interface DNS: %w", err))

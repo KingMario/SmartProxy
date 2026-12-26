@@ -449,6 +449,62 @@ describe("App", () => {
     expect(screen.queryByRole("table")).toBeNull();
     expect(add).toHaveFocus();
   });
+  it("shows Hybrid controls and license links and saves opt-in settings", async () => {
+    setupMocks({ zeroConfig: true });
+    await renderApp();
+    expect(await screen.findByText("Hybrid routing")).toBeVisible();
+    const fixed = screen.getByLabelText(/Enable HTTP 17891/);
+    expect(fixed).not.toBeChecked();
+    await user.click(fixed);
+    await user.click(screen.getByText("Advanced DNS and GFW upstream"));
+    await user.click(screen.getByLabelText(/Override interface DNS/));
+    await user.type(
+      screen.getByLabelText("Default DoH URL"),
+      "https://dns.test/query",
+    );
+    await user.type(
+      screen.getByLabelText("Default bootstrap IPv4 addresses"),
+      "192.0.2.1, 192.0.2.2",
+    );
+    await user.click(screen.getByLabelText(/Use a separate HTTP proxy/));
+    await user.type(
+      screen.getByLabelText("HTTP upstream (host:port)"),
+      "localhost:8888",
+    );
+    await user.click(screen.getByRole("tab", { name: "Interface Rules" }));
+    await user.click(screen.getByText("Add rule"));
+    await user.type(screen.getByLabelText("Domain"), "site.test");
+    expect(
+      screen.getByRole("option", { name: "Auto physical" }),
+    ).toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText("Interface"), "@vpn");
+    await user.click(screen.getByLabelText("Save"));
+    expect(mockPost).toHaveBeenCalledWith(
+      "/api/config",
+      expect.objectContaining({
+        hybrid: expect.objectContaining({
+          fixedHTTP: true,
+          useDNS: true,
+          useUpstream: true,
+          upstream: "localhost:8888",
+          default: {
+            endpoint: "https://dns.test/query",
+            bootstrap: ["192.0.2.1", "192.0.2.2"],
+          },
+        }),
+        interfaceRules: [
+          { domain: "site.test", interface: "@vpn", fallback: false },
+        ],
+      }),
+    );
+    await user.click(screen.getByRole("tab", { name: "About" }));
+    expect(screen.getByText(/Mario Studio 2026–2028/)).toBeVisible();
+    expect(screen.getByRole("link", { name: "GNU LGPL 2.1" })).toHaveAttribute(
+      "href",
+      "/licenses/LGPL-2.1.txt",
+    );
+    window.history.replaceState(null, "", "/");
+  });
   it("shows automatic routing without legacy controls", async () => {
     setupMocks({ zeroConfig: true, vpnProtectionSupported: true });
     await renderApp();

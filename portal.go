@@ -351,6 +351,9 @@ func (p *ProxyServer) startPortalMonitor(probe func(context.Context, string) por
 			}
 			after := s.state
 			s.mu.Unlock()
+			if before != after {
+				e.choices.clear()
+			}
 			if before == portalRequired && after != portalRequired {
 				p.resetDNS()
 				p.refreshEnvironment()

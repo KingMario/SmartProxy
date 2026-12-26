@@ -2,6 +2,7 @@ package main
 
 import (
 	"net/netip"
+	"sort"
 	"strings"
 )
 
@@ -24,6 +25,7 @@ type routeEntry struct {
 	prefix netip.Prefix
 }
 type routeTopology struct {
+	public      []string
 	alternative string
 	hosts       map[string]string
 	split       []netip.Prefix
@@ -85,14 +87,14 @@ func discoverPaths(physical string, routes []routeEntry) routeTopology {
 		}
 	}
 	for name, mask := range coverage {
-		if mask != 3 || name == physical {
+		if mask != 3 || name == physical || name == "" {
 			continue
 		}
-		if t.alternative != "" {
-			t.alternative = ""
-			break
-		}
-		t.alternative = name
+		t.public = append(t.public, name)
+	}
+	sort.Strings(t.public)
+	if len(t.public) == 1 {
+		t.alternative = t.public[0]
 	}
 	return t
 }

@@ -46,6 +46,16 @@ func (p *ProxyServer) startHTTPProxy() error {
 
 type httpProxyDial func(host, target string) (net.Conn, *transferMeter, error)
 
+func (p *ProxyServer) stopFixedHTTP() {
+	p.mu.Lock()
+	ln := p.directHTTPListener
+	p.directHTTPListener, p.directHTTPProxyPort = nil, 0
+	p.mu.Unlock()
+	if ln != nil {
+		ln.Close()
+	}
+}
+
 func (p *ProxyServer) startDirectHTTPProxy() error {
 	addr := p.listenAddress(directHTTPProxyPortConst)
 	ln, err := net.Listen("tcp", addr)

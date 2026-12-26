@@ -19,7 +19,11 @@ func (p *ProxyServer) dialViaProxy(proxyAddr, targetAddr string, trace *dialTrac
 		return nil, errProxyLoop
 	}
 	done := trace.startTCP()
-	conn, err := net.DialTimeout("tcp", proxyAddr, 10*time.Second)
+	budget := 10 * time.Second
+	if p.zeroConfig {
+		budget = 2 * time.Second
+	}
+	conn, err := net.DialTimeout("tcp", proxyAddr, budget)
 	done()
 	if err != nil {
 		return nil, err
@@ -30,7 +34,7 @@ func (p *ProxyServer) dialViaProxy(proxyAddr, targetAddr string, trace *dialTrac
 		return nil, err
 	}
 	trace.stage = "Upstream"
-	conn.SetDeadline(time.Now().Add(10 * time.Second))
+	conn.SetDeadline(time.Now().Add(budget))
 	if _, err := fmt.Fprintf(conn, "CONNECT %s HTTP/1.1\r\nHost: %s\r\nVia: %s\r\n\r\n", targetAddr, targetAddr, proxyVia); err != nil {
 		conn.Close()
 		return nil, err
@@ -143,19 +147,29 @@ func (p *ProxyServer) dialResolved(ctx context.Context, targetAddr string, route
 	}
 	doneDNS := trace.startDNS()
 	var ips []string
-	if p.zeroConfig && route.iface != "" {
+	if p.zeroConfig && route.iface != "" && route.dns != "" {
+		ips, err = p.dnsResolver().resolveAutomatic(ctx, host, trace, func() ([]string, error) {
+			return p.lookupFixedDNS(ctx, host, info, Config{HTTPProxyDoHEnabled: true, HTTPProxyDoH: route.dns, HTTPProxyDoHBootstrap: route.bootstrap})
+		})
+	} else if p.zeroConfig && route.iface != "" && route.dns == "" {
 		ips, err = p.lookupAutomaticDNS(ctx, host, info, trace)
 	} else {
 		ips, err = p.dnsResolver().lookup(ctx, host, route, info)
 	}
 	doneDNS()
 	if err != nil {
-		p.addLog(fmt.Sprintf("[DNS] %s via interface %s: %v", host, route.iface, err))
+		if ctx.Err() == nil {
+			p.addLog(fmt.Sprintf("[DNS] %s via interface %s: %v", host, route.iface, err))
+		}
 		return nil, err
 	}
 	if verbose {
 		p.addLog(fmt.Sprintf("[DNS] %s -> %s (Interface %s)", host, strings.Join(ips, ", "), route.iface))
 	}
+	return dialAddresses(ctx, targetAddr, port, ips, route.iface, p.zeroConfig, trace, info)
+}
+
+func dialAddresses(ctx context.Context, targetAddr, port string, ips []string, iface string, protected bool, trace *dialTrace, info interfaceInfo) (net.Conn, error) {
 	var failures []error
 	for i, ip := range ips {
 		attempt := ctx
@@ -169,9 +183,9 @@ func (p *ProxyServer) dialResolved(ctx context.Context, targetAddr string, route
 			}
 			attempt, cancel = context.WithTimeout(ctx, timeout)
 		}
-		trace.route = route.iface
+		trace.route = iface
 		binding := info
-		if usesSystemRoute(ip) || (p.zeroConfig && (internalIP(ip) || (trace.epoch != nil && trace.epoch.paths.specific(ip)))) {
+		if usesSystemRoute(ip) || (protected && (internalIP(ip) || (trace.epoch != nil && trace.epoch.paths.specific(ip)))) {
 			binding = interfaceInfo{}
 			trace.route = "System"
 		}

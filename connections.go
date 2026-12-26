@@ -57,7 +57,13 @@ func (p *ProxyServer) proxyDial(client net.Conn, entry string) httpProxyDial {
 			if route.upstream != "" {
 				rule += " via upstream"
 			}
-			if route.alternative == "" {
+			if route.exits != nil || route.fallback {
+				remote, err = p.dialHybrid(entry, host, target, route, &trace, start)
+				if route.upstream != "" && trace.route != "Upstream" {
+					rule = route.rule
+				}
+				automatic = true
+			} else if route.alternative == "" {
 				remote, err = p.dialRoute(host, target, route, &trace)
 			} else {
 				remote, err, automatic = p.adaptiveDial(entry, host, target, route, &trace, &start, p.dialRoute)

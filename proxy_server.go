@@ -10,6 +10,7 @@ import (
 )
 
 type ProxyServer struct {
+	configMu            sync.Mutex
 	serviceMode         bool
 	portalWake          chan struct{}
 	zeroConfig          bool // immutable after construction

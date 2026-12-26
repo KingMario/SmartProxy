@@ -57,6 +57,7 @@ export function parseDomainTokens(value: string): string[] {
 
 export function createFormState(config: ConfigResponse): FormState {
   return {
+    hybrid: config.hybrid,
     defaultDNS: config.defaultDNS ?? "",
     defaultDNSBootstrap: (config.defaultDNSBootstrap ?? []).join(", "),
     gfwDNS: config.gfwDNS ?? "",
@@ -84,11 +85,31 @@ export function createFormState(config: ConfigResponse): FormState {
   };
 }
 
+function cleanResolver(value?: {
+  endpoint: string;
+  bootstrap: string[] | null;
+}) {
+  return (
+    value && {
+      endpoint: value.endpoint.trim(),
+      bootstrap: (value.bootstrap ?? [])
+        .flatMap((s) => s.split(/\s+/))
+        .filter(Boolean),
+    }
+  );
+}
+
 export function buildConfigPayload(
   form: FormState,
   effectiveGfwProxy: string,
 ): ConfigResponse {
   return {
+    hybrid: form.hybrid && {
+      ...form.hybrid,
+      upstream: form.hybrid.upstream?.trim(),
+      default: cleanResolver(form.hybrid.default),
+      gfw: cleanResolver(form.hybrid.gfw),
+    },
     defaultDNS: form.defaultDNS.trim(),
     defaultDNSBootstrap: parseDomainTokens(form.defaultDNSBootstrap),
     gfwDNS: form.gfwDNS.trim(),
@@ -124,6 +145,7 @@ export function buildConfigPayload(
 
 export function getConfigSignature(config: ConfigResponse): string {
   return JSON.stringify({
+    hybrid: config.hybrid,
     defaultDNS: (config.defaultDNS ?? "").trim(),
     defaultDNSBootstrap: config.defaultDNSBootstrap ?? [],
     gfwDNS: (config.gfwDNS ?? "").trim(),

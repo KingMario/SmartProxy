@@ -127,16 +127,41 @@ func lookupInterfaceDNS(ctx context.Context, host string, info interfaceInfo, se
 	if len(servers) == 0 {
 		return nil, fmt.Errorf("no IPv4 DNS servers for selected interface; configure DNS server IPs")
 	}
-	var failures []error
-	for _, server := range servers {
+	if len(servers) == 1 {
+		return lookupInterfaceServer(ctx, host, info, servers[0])
+	}
+	// Do not spend a full resolver timeout on a dead primary. Keep a
+	// small window even when a scoped network lists many resolvers.
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	type answer struct {
+		ips []string
+		err error
+	}
+	results := make(chan answer, 3)
+	query := func(server string) {
 		ips, err := lookupInterfaceServer(ctx, host, info, server)
-		if err == nil {
-			return ips, nil
-		}
-		if ctx.Err() != nil {
+		results <- answer{ips, err}
+	}
+	next := min(len(servers), cap(results))
+	for _, server := range servers[:next] {
+		go query(server)
+	}
+	var failures []error
+	for range servers {
+		select {
+		case <-ctx.Done():
 			return nil, ctx.Err()
+		case a := <-results:
+			if a.err == nil {
+				return a.ips, nil
+			}
+			failures = append(failures, a.err)
+			if next < len(servers) {
+				go query(servers[next])
+				next++
+			}
 		}
-		failures = append(failures, err)
 	}
 	return nil, fmt.Errorf("interface DNS query failed: %w", errors.Join(failures...))
 }

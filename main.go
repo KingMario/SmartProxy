@@ -83,6 +83,7 @@ func main() {
 	}
 	stopHistory := p.startRouteHistory(historyPath)
 	defer stopHistory()
+	defer p.startHybridList()()
 	stopInterfaceMonitor := p.startInterfaceMonitor()
 	defer stopInterfaceMonitor()
 	stopPortal := p.startPortalMonitor(p.probePortal)
@@ -91,9 +92,12 @@ func main() {
 	if err := p.startHTTPProxy(); err != nil {
 		log.Fatalf("Failed to start HTTP proxy: %v", err)
 	}
-	if err := p.startDirectHTTPProxy(); err != nil {
-		log.Fatalf("Failed to start fixed-interface HTTP proxy: %v", err)
+	if p.Config.Hybrid.FixedHTTP {
+		if err := p.startDirectHTTPProxy(); err != nil {
+			p.addLog("HTTP 17891 unavailable: " + err.Error())
+		}
 	}
+	defer p.stopFixedHTTP()
 
 	if p.Config.AutoStart {
 		go p.Start()

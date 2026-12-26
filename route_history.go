@@ -23,6 +23,8 @@ const (
 )
 
 type networkEpoch struct {
+	choices      *exitCache
+	hardware     []string
 	privateNames *privateDNSNames
 	portal       *portalState
 	paths        routeTopology
@@ -342,6 +344,7 @@ func (h *routeHistory) clear() error {
 	defer h.mu.Unlock()
 	if e := h.epoch(); e != nil {
 		fresh := *e
+		fresh.choices = &exitCache{}
 		h.current.CompareAndSwap(e, &fresh)
 	}
 	clear(h.buckets)

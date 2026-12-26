@@ -3,7 +3,7 @@
 Use a test machine. Close the standalone app first and ensure the ports are
 free. Keep a way to disable the user proxy if the service stops. Service setup
 leaves system proxy settings and VPN clients alone. The service listens on
-IPv4 loopback. HTTP 17890 and 17891 start with the service. The auto-start
+IPv4 loopback. HTTP 17890 starts with the service. HTTP 17891 is optional and disabled by default. The auto-start
 checkbox controls SOCKS5. All local users can use the proxy ports.
 
 Only the installing operator and privileged accounts should have access to
@@ -11,7 +11,7 @@ the service data. Use **Open Configuration** in the tray to obtain a one-use
 login ticket. Reopen it after a service restart. Quitting the tray leaves
 the proxy running. Treat console.json and the state directory as private.
 The new service has its own history. Installation copies the port, SOCKS5
-startup flag, logging preference and optional interface rules.
+startup flag, logging preference, Hybrid options and optional interface rules.
 
 ## Windows
 

@@ -44,8 +44,8 @@ if sudo -u "$operator" test -f "$cfg"; then
 function run(args) {
     ObjC.import('Foundation')
     const raw = $.NSString.stringWithContentsOfFileEncodingError(args[0], 4, null)
-    const {port,autoStart,verboseLog,interfaceRules} = JSON.parse(ObjC.unwrap(raw))
-    return JSON.stringify({port,autoStart,verboseLog,interfaceRules})
+    const {port,autoStart,verboseLog,interfaceRules,hybrid} = JSON.parse(ObjC.unwrap(raw))
+    return JSON.stringify({port,autoStart,verboseLog,interfaceRules,hybrid})
 }
 JS
     chown "$account" "$state/config.json"

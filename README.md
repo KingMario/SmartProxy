@@ -4,8 +4,8 @@
 
 ## 🌟 Key Features
 
-*   **Automatic routing** uses active interfaces, OS routes and recent setup results. No domain list, VPN client name or manual interface assignment is required.
-*   **VPN Connection Protection** respects specific routes and starts unknown public destinations on the physical network when a unique exit is available. It runs as a normal user.
+*   **Hybrid routing** is the default on Windows and macOS. Public domains race DNS and TCP on eligible exits. GFWList sites prefer VPN exits. No VPN brand or manual network setup is required.
+*   **VPN Connection Protection** respects specific routes and known physical peer paths without requiring elevated privileges.
 *   **Modern Web GUI**: A clean, responsive Bootstrap-based control panel to manage settings and view real-time logs.
 *   **System Tray Integration**:
     *   Quick "Start/Stop" controls from the system tray.
@@ -27,12 +27,15 @@ specific domain suffix on new connections. For example, `example.org` includes
 `www.example.org` and excludes `otherexample.org`. The new `interfaceRules`
 array is independent of legacy settings. Use ASCII or Punycode domain names.
 
-A missing adapter blocks matching connections unless **Use automatic routing
-if disconnected** is enabled. A slow or failing connection on a present
-adapter does not trigger that option. Authentication portal protection,
-private addresses and OS-specific IP routes retain priority. HTTP 17891
-continues to use the detected physical interface. A redirect to an unrelated
-domain needs its own rule. Check **Connections** for the actual outbound adapter.
+Choose **Auto physical**, **Auto VPN**, or a specific adapter. The first two store portable policies (`@physical` and `@vpn`) and replace separate bypass and extra-GFW lists. For a physical or named exit, **Fallback** allows Hybrid selection if the adapter is unavailable. For Auto VPN it allows system routing when the VPN cannot connect. With fallback off, a missing required exit blocks the connection. Network sign-in, private addresses and specific OS routes retain priority. A redirect to an unrelated domain needs its own rule.
+
+### Hybrid settings
+
+* A fresh installation uses interface DNS. Each eligible network resolves its own addresses and uses the same interface for TCP. Within one interface, up to three DNS servers compete using UDP and TCP. System split DNS is checked first where specific routes exist. A system lookup failure does not disable public interface DNS.
+* In **General → Advanced DNS and GFW upstream**, enable DoH for Default or GFW using an HTTPS URL and bootstrap IPv4 addresses. Leave both fields empty for automatic DNS. An optional independent HTTP upstream takes a host and port without credentials. Both overrides default to off.
+* Matching GFWList requests use the enabled upstream first, then eligible VPN exits, then the system path. The system path can be a direct connection. Use a strict Auto VPN rule to prevent that fallback. SmartProxy rejects its own listeners as upstreams.
+* The embedded [GFWList](THIRD_PARTY_NOTICES.md) works offline. SmartProxy checks for an update once per day on current exits without using an old interface or custom subscription. Only a validated download replaces the last working list. Unreachable sources are retried after an hour. The console's **About** tab includes the license and bundled list.
+* Existing interface rules remain active. Retired company, bypass, extra-GFW, fixed interface, resolver, subscription and upstream settings remain on disk for rollback. The new settings live under `hybrid`. Recreate desired exceptions in **Interface Rules**.
 
 See [experimental service installation](installer/SERVICE.md) for pre-login operation.
 
@@ -113,13 +116,9 @@ The default selection follows the current network. Choose another saved
 network to inspect it separately. Groups are keyed by network fingerprint,
 host and port, proxy entry, rule and selected route. An attempt within the
 last 24 hours makes a group recent. Means include all retained successful
-setups, even when the last attempt failed. Automatic routing applies to HTTP 17890 and SOCKS5. A unique second exit needs a default route or two complementary IPv4 half-default routes. Interface names and process names do not select exits.
-No background site speed tests run. When a second path is available the initial setup budget is four seconds. A successful fallback following a failed primary setup gets a five-minute preference, subject to TLS and failure checks. A failed dial can try the other interface once
-before any payload is forwarded. Each dial is recorded separately. A clear
-recent advantage can put the alternative first on new connections. A failure
-on that interface in the current hour suppresses preference for that hour.
-Changing networks or clearing history invalidates the decision. System DNS
-and private IPs still follow the system route.
+setups, even when the last attempt failed.
+
+Hybrid selects a physical exit and eligible interfaces with a default route or two complementary half-defaults. The first successful connection wins. Competing setups carry no application payload. A canceled loser does not count as a failed connection. Only one caller races a cold target at a time. Other callers open independent sockets. Cache keys include the network snapshot, entry, domain, port and rule. The in-memory cache holds up to 1,024 choices for two minutes. An interface failure evicts the choice immediately. A setup over 500 ms triggers a new comparison on the next request. No periodic site traffic is generated.
 
 * **TLS feedback** is passive for SOCKS5 and HTTP CONNECT tunnels. A
   ClientHello followed by an early remote close or a clear server fatal
@@ -129,10 +128,7 @@ and private IPs still follow the system route.
   ambiguous traces and non-TLS streams do not train the TLS decision.
   No application payload, certificates or keys are stored. No tunnel is
   replayed. Two recent failures without recovery in ten minutes suppress a
-  route suggestion. For eligible Default traffic this can put the detected
-  alternative first on the next connection, even before five TCP samples.
-  When both paths are suspect the physical exit remains first. A
-  likely successful exchange resets the failure streak. TLS observations
+  route suggestion. Hybrid temporarily prefers other eligible exits. When all are suspect they compete again. A likely successful exchange resets the failure streak. TLS observations
   appear separately in Live quality and Route history, leaving TCP setup
   metrics unchanged.
 
@@ -245,13 +241,14 @@ Installer script location:
 2.  **Open Configuration**:
     *   Click the 🚀 icon in the system tray and select **Open Configuration**.
     *   Or, check the logs for the GUI URL (e.g., `http://127.0.0.1:54321`).
-3. **Point applications at SmartProxy**. Use HTTP at `127.0.0.1:17890` or SOCKS5 with remote DNS at `127.0.0.1:1080`. HTTP `127.0.0.1:17891` uses the detected physical exit for public traffic and fails when no unique physical exit is available. Both HTTP listeners run independently of the SOCKS5 start/stop control.
-4. **General** retains the SOCKS5 port, auto-start and verbose logging. Old interface names, upstream proxies, domain lists, custom DNS and DoH settings are dormant. Existing JSON fields remain on disk for rollback. The application no longer updates GFWList at startup.
-5. Inspect **Connections** and **Network Quality → Route history** after a network change. Windows uses the IP Helper routing table and hardware flags. macOS reads hardware ports and the IPv4 routing table. If no physical exit is clear, ordinary traffic uses system routing.
+3. **Point applications at SmartProxy**. Use HTTP at `127.0.0.1:17890` or SOCKS5 with remote DNS at `127.0.0.1:1080`. Optional HTTP `127.0.0.1:17891` is disabled by default. Enable it in General. It uses the detected physical exit for public traffic and fails when no unique physical exit is available. Both HTTP listeners run independently of the SOCKS5 start/stop control.
+4. **General** retains the SOCKS5 port, auto-start and verbose logging.
+5. Inspect **Connections** and **Network Quality → Route history** after a network change. Windows uses the IP Helper routing table and hardware flags. macOS reads hardware ports and the IPv4 routing table.
+
 
 ### VPN Connection Protection
 
-Public destinations start on a physical interface unless recent history favors an available alternative. Local and private destinations use the OS. When specific routes are present, automatic HTTP and SOCKS5 give system DNS up to 1.2 seconds to return private or specifically routed addresses. On failure, the selected interface's IPv4 DNS can still resolve the target. Names previously resolved to internal addresses on this network stay on system DNS during failures. This bounded memory resets on network changes. A new name may reach the interface resolver during an outage, including a previously unseen internal name. The fixed HTTP listener uses physical DNS directly.
+Local and private destinations use the OS. When specific routes are present, automatic HTTP and SOCKS5 give system DNS up to 1.2 seconds to return private or specifically routed addresses. On failure, the selected interface's IPv4 DNS can still resolve the target. Names previously resolved to internal addresses on this network stay on system DNS during failures. This bounded memory resets on network changes. A new name may reach the interface resolver during an outage, including a previously unseen internal name. The fixed HTTP listener uses physical DNS directly.
 
 Public host routes through the physical interface keep their literal IP destinations off the alternative. Other specific routes stay under OS control. The proxy cannot reliably distinguish first-time VPN login requests from ordinary HTTPS. It does not modify routes or control direct TCP, UDP or kernel tunnels. Name-based rules and elevated helpers are unnecessary for this stage.
 
@@ -300,5 +297,5 @@ Run `node --test chrome-extension.test.mjs` with Node 24 after installing fronte
 
 ## 📝 License
 
-Copyright © 2026-2027 MarioStudio.
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+Copyright © Mario Studio 2026–2028.
+SmartProxy code uses the [MIT License](LICENSE). See [third-party notices](THIRD_PARTY_NOTICES.md) for bundled data.

@@ -112,33 +112,55 @@ func isLocalGFWList(listURL, configPath, localPath string) bool {
 }
 
 func updateGFWList(sourceURL, localPath string, client *http.Client) (bool, error) {
+	latest, err := downloadList(context.Background(), sourceURL, client)
+	if err != nil {
+		return false, err
+	}
+	return storeList(localPath, latest)
+}
+func downloadList(ctx context.Context, sourceURL string, client *http.Client) ([]byte, error) {
 	if client == nil {
 		client = http.DefaultClient
 	}
 
-	response, err := client.Get(sourceURL)
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, sourceURL, nil)
 	if err != nil {
-		return false, err
+		return nil, err
+	}
+	response, err := client.Do(request)
+	if err != nil {
+		return nil, err
 	}
 	defer response.Body.Close()
 
 	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
-		return false, fmt.Errorf("download GFWList: unexpected HTTP status %s", response.Status)
+		return nil, fmt.Errorf("download GFWList: unexpected HTTP status %s", response.Status)
 	}
 
 	latest, err := io.ReadAll(io.LimitReader(response.Body, maxGFWListSize+1))
 	if err != nil {
-		return false, fmt.Errorf("download GFWList: %w", err)
+		return nil, fmt.Errorf("download GFWList: %w", err)
 	}
 	if len(latest) > maxGFWListSize {
-		return false, fmt.Errorf("download GFWList: file exceeds %d bytes", maxGFWListSize)
+		return nil, fmt.Errorf("download GFWList: file exceeds %d bytes", maxGFWListSize)
 	}
 
-	decoded, err := base64.StdEncoding.DecodeString(string(latest))
-	if err != nil || !strings.Contains(string(decoded), "[AutoProxy") {
-		return false, fmt.Errorf("download GFWList: invalid list content")
+	if !validList(latest) {
+		return nil, fmt.Errorf("download GFWList: invalid list content")
 	}
 
+	return latest, nil
+}
+
+func validList(data []byte) bool {
+	if len(data) == 0 || len(data) > maxGFWListSize {
+		return false
+	}
+	decoded, err := base64.StdEncoding.DecodeString(string(data))
+	return err == nil && strings.HasPrefix(strings.TrimSpace(string(decoded)), "[AutoProxy") && len(parseDomains(data)) > 0
+}
+
+func storeList(localPath string, latest []byte) (bool, error) {
 	current, err := os.ReadFile(localPath)
 	if err == nil && bytes.Equal(current, latest) {
 		return false, nil

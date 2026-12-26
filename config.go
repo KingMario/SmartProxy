@@ -10,6 +10,7 @@ import (
 
 // Config represents the proxy configuration
 type Config struct {
+	Hybrid              hybridSettings  `json:"hybrid"`
 	InterfaceRules      []InterfaceRule `json:"interfaceRules,omitempty"`
 	Port                int             `json:"port"`
 	DefaultIface        string          `json:"defaultIface"`
@@ -79,6 +80,9 @@ func (p *ProxyServer) loadConfig() error {
 }
 
 func validateHTTPProxyConfig(cfg Config) error {
+	if err := cfg.Hybrid.validate(cfg.Port); err != nil {
+		return err
+	}
 	if err := normalizeRules(cfg.InterfaceRules); err != nil {
 		return err
 	}

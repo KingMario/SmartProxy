@@ -28,6 +28,8 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 Name: "autostart"; Description: "Start SmartProxy when Windows starts"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [Files]
+Source: "..\..\frontend\public\licenses\LGPL-2.1.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\THIRD_PARTY_NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\SmartProxy.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\gfwlist.txt"; DestDir: "{app}"; Flags: ignoreversion
 

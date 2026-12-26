@@ -40,6 +40,7 @@ func runHeadless(ctx context.Context, dir string, ready func()) error {
 	}
 	stopHistory := p.startRouteHistory(filepath.Join(dir, "route-history.json"))
 	defer stopHistory()
+	defer p.startHybridList()()
 	stopMonitor := p.startInterfaceMonitor()
 	defer stopMonitor()
 	stopPortal := p.startPortalMonitor(p.probePortal)
@@ -48,10 +49,12 @@ func runHeadless(ctx context.Context, dir string, ready func()) error {
 		return err
 	}
 	defer p.httpListener.Close()
-	if err := p.startDirectHTTPProxy(); err != nil {
-		return err
+	if p.Config.Hybrid.FixedHTTP {
+		if err := p.startDirectHTTPProxy(); err != nil {
+			p.addLog("HTTP 17891 unavailable: " + err.Error())
+		}
 	}
-	defer p.directHTTPListener.Close()
+	defer p.stopFixedHTTP()
 	if p.Config.AutoStart {
 		if err := p.Start(); err != nil {
 			return err

@@ -42,6 +42,10 @@ func (p *ProxyServer) loadGFWList() error {
 		}
 	}
 
+	return p.installDomains(parseDomains(raw))
+}
+
+func parseDomains(raw []byte) map[string]bool {
 	decoded, err := base64.StdEncoding.DecodeString(string(raw))
 	content := ""
 	if err == nil {
@@ -50,8 +54,7 @@ func (p *ProxyServer) loadGFWList() error {
 		content = string(raw)
 	}
 
-	p.mu.Lock()
-	p.GFWDomains = make(map[string]bool)
+	domains := make(map[string]bool)
 	domainRegex := regexp.MustCompile(`([A-Za-z0-9.-]+\.[A-Za-z]{2,})$`)
 	scanner := bufio.NewScanner(strings.NewReader(content))
 	for scanner.Scan() {
@@ -60,6 +63,7 @@ func (p *ProxyServer) loadGFWList() error {
 			continue
 		}
 		line = strings.TrimLeft(line, "|.")
+		line = strings.TrimPrefix(strings.TrimPrefix(line, "https://"), "http://")
 		for _, sep := range []string{"/", "^", "*", "?"} {
 			if idx := strings.Index(line, sep); idx != -1 {
 				line = line[:idx]
@@ -68,12 +72,20 @@ func (p *ProxyServer) loadGFWList() error {
 		line = strings.Trim(line, ".")
 		match := domainRegex.FindStringSubmatch(line)
 		if len(match) > 1 {
-			p.GFWDomains[strings.ToLower(match[1])] = true
+			domains[strings.ToLower(match[1])] = true
 		}
 	}
-	p.mu.Unlock()
+	return domains
+}
 
-	p.addLog(fmt.Sprintf("Loaded %d domains from GFWList", len(p.GFWDomains)))
+func (p *ProxyServer) installDomains(domains map[string]bool) error {
+	if len(domains) == 0 {
+		return fmt.Errorf("empty GFWList")
+	}
+	p.mu.Lock()
+	p.GFWDomains = domains
+	p.mu.Unlock()
+	p.addLog(fmt.Sprintf("Loaded %d domains from GFWList", len(domains)))
 	return nil
 }
 
@@ -132,6 +144,8 @@ func (p *ProxyServer) selectIface(host string) string {
 }
 
 type outboundRoute struct {
+	exits       []string
+	fallback    bool
 	alternative string
 	rule        string
 	iface       string

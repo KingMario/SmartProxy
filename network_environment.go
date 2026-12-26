@@ -22,6 +22,13 @@ func networkID(parts []string, cfg Config) string {
 	enc := json.NewEncoder(h)
 	enc.Encode(parts)
 	enc.Encode([]string{cfg.DefaultDNS, cfg.CompanyDNS, cfg.GFWDNS, cfg.GFWProxy})
+	if cfg.Hybrid.UseDNS {
+		enc.Encode(cfg.Hybrid.Default)
+		enc.Encode(cfg.Hybrid.GFW)
+	}
+	if cfg.Hybrid.UseUpstream {
+		enc.Encode(cfg.Hybrid.Upstream)
+	}
 	for _, ips := range [][]string{cfg.DefaultDNSBootstrap, cfg.CompanyDNSBootstrap, cfg.GFWDNSBootstrap, cfg.HTTPProxyDNS} {
 		enc.Encode(append([]string{}, ips...))
 	}
@@ -52,10 +59,14 @@ func (p *ProxyServer) refreshEnvironment() {
 		h.current.CompareAndSwap(before, nil)
 		return
 	}
-	physical := chooseVPNExit(physicalExits())
+	hardware, best := hardwareExits()
+	physical := chooseVPNExit(best)
 	routes := systemRoutes()
 	paths := discoverPaths(physical, routes)
 	if p.zeroConfig {
+		for _, name := range hardware {
+			parts = append(parts, "hardware "+name)
+		}
 		parts = append(parts, "automatic-v2 "+physical+" "+paths.alternative)
 		for _, r := range routes {
 			parts = append(parts, r.name+" "+r.prefix.String())
@@ -68,9 +79,11 @@ func (p *ProxyServer) refreshEnvironment() {
 		return
 	}
 	// An intervening notification invalidates this snapshot and schedules another.
-	next := &networkEpoch{id: id, profiles: profiles, physical: physical, paths: paths}
-	if p.zeroConfig && physical != "" {
+	next := &networkEpoch{id: id, profiles: profiles, physical: physical, paths: paths, hardware: hardware, choices: &exitCache{}}
+	if p.zeroConfig {
 		next.privateNames = &privateDNSNames{}
+	}
+	if p.zeroConfig && physical != "" {
 		next.portal = &portalState{state: portalChecking}
 	}
 	if h.current.CompareAndSwap(before, next) {

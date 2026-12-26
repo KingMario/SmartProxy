@@ -48,9 +48,12 @@ func registerAPI(mux *http.ServeMux, p *ProxyServer) {
 
 	mux.HandleFunc("/api/config", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == "POST" {
+			p.configMu.Lock()
+			defer p.configMu.Unlock()
 			// Older open GUI tabs do not send DNS fields. Preserve them unless explicitly supplied.
 			p.mu.RLock()
 			cfg := Config{
+				Hybrid:                p.Config.Hybrid,
 				InterfaceRules:        append([]InterfaceRule(nil), p.Config.InterfaceRules...),
 				AutoAlternative:       p.Config.AutoAlternative,
 				HTTPProxyDoHEnabled:   p.Config.HTTPProxyDoHEnabled,
@@ -61,6 +64,10 @@ func registerAPI(mux *http.ServeMux, p *ProxyServer) {
 				GFWDNS: p.Config.GFWDNS, GFWDNSBootstrap: append([]string(nil), p.Config.GFWDNSBootstrap...),
 				CompanyDNS: p.Config.CompanyDNS, CompanyDNSBootstrap: append([]string(nil), p.Config.CompanyDNSBootstrap...),
 			}
+			// JSON decoding can reuse a slice's backing array. Never mutate
+			// settings in use by an active dial, even on a rejected save.
+			cfg.Hybrid.Default.Bootstrap = append([]string(nil), cfg.Hybrid.Default.Bootstrap...)
+			cfg.Hybrid.GFW.Bootstrap = append([]string(nil), cfg.Hybrid.GFW.Bootstrap...)
 			p.mu.RUnlock()
 			if err := json.NewDecoder(r.Body).Decode(&cfg); err != nil {
 				http.Error(w, "invalid configuration JSON", http.StatusBadRequest)
@@ -77,16 +84,37 @@ func registerAPI(mux *http.ServeMux, p *ProxyServer) {
 				http.Error(w, err.Error(), http.StatusBadRequest)
 				return
 			}
-			if p.proxyPorts().self(proxyAddress(cfg.GFWProxy)) {
+			if p.proxyPorts().self(proxyAddress(cfg.GFWProxy)) || (cfg.Hybrid.UseUpstream && p.proxyPorts().self(proxyAddress(cfg.Hybrid.Upstream))) {
 				http.Error(w, errProxyLoop.Error(), http.StatusBadRequest)
 				return
+			}
+			if p.zeroConfig {
+				p.mu.RLock()
+				startFixed := cfg.Hybrid.FixedHTTP && p.directHTTPListener == nil
+				p.mu.RUnlock()
+				if startFixed {
+					if err := p.startDirectHTTPProxy(); err != nil {
+						http.Error(w, "Cannot open HTTP 17891", 409)
+						return
+					}
+				}
+				if err := saveOperationalConfig(p.configPath, cfg); err != nil {
+					if startFixed {
+						p.stopFixedHTTP()
+					}
+					http.Error(w, "failed to save configuration", 500)
+					return
+				}
+				if !cfg.Hybrid.FixedHTTP {
+					p.stopFixedHTTP()
+				}
 			}
 			p.mu.Lock()
 			p.Config = cfg
 			p.quality.history.invalidate()
 			p.mu.Unlock()
 			p.resetDNS()
-			if err := p.saveConfig(); err != nil {
+			if !p.zeroConfig && p.saveConfig() != nil {
 				http.Error(w, "failed to save configuration", http.StatusInternalServerError)
 				return
 			}

@@ -18,7 +18,8 @@ echo "🎨 Building frontend..."
 mkdir -p "${APP_BUNDLE}/Contents/MacOS"
 mkdir -p "${RESOURCE_DIR}"
 
-# Copy gfwlist.txt to Resources (since the app looks for it there)
+# Include the original rules and license alongside the embedded copies.
+cp frontend/public/licenses/LGPL-2.1.txt THIRD_PARTY_NOTICES.md "${RESOURCE_DIR}/"
 if [ -f "gfwlist.txt" ]; then
     cp "gfwlist.txt" "${RESOURCE_DIR}/"
 fi

@@ -5,6 +5,8 @@ import "./App.scss";
 import AppHeader from "./components/AppHeader";
 import Diagnostics from "./components/Diagnostics";
 import InterfaceRules from "./components/InterfaceRules";
+import About from "./components/About";
+import HybridSettings from "./components/HybridSettings";
 import ConnectionsPanel from "./components/ConnectionsPanel";
 import QualityPanel from "./components/QualityPanel";
 import LogsPanel from "./components/LogsPanel";
@@ -220,6 +222,7 @@ function App() {
           ? configPayload
           : {
               interfaceRules: configPayload.interfaceRules,
+              hybrid: configPayload.hybrid,
               port: configPayload.port,
               autoStart: configPayload.autoStart,
               verboseLog: configPayload.verboseLog,
@@ -435,27 +438,27 @@ function App() {
                   content:
                     automatic !== null ? (
                       <section className="panel">
-                        <h2 className="panel__header">Automatic routing</h2>
+                        <h2 className="panel__header">Hybrid routing</h2>
                         <div className="panel__body">
                           <p>
-                            HTTP 17890 and SOCKS5 select an exit using the
-                            current network and recent connection results. Local
-                            and private destinations use system routing.
+                            HTTP 17890 and SOCKS5 race DNS and TCP across
+                            eligible exits for public sites. The winning
+                            interface is reused for up to two minutes.
                           </p>
                           <p>
-                            HTTP 17891 uses the detected physical interface.
-                            Legacy rules, DNS overrides and upstream proxies are
-                            inactive.
+                            GFWList sites prefer a VPN and fall back to the
+                            system route. The built-in list updates
+                            automatically over reachable interfaces.
                           </p>
                           {portal?.state !== "captive" && access}
                           {automatic && (
                             <p>
                               <strong>VPN Connection Protection</strong> · On
                               <br />
-                              Public connections start on the physical network.
-                              Specific routes stay with the OS. Direct sockets
-                              and UDP are unchanged. See Network Quality → Route
-                              history for the exit and observed peers.
+                              Private destinations and specific routes stay with
+                              the OS. Direct sockets and UDP are unchanged. See
+                              Network Quality → Route history for the exit and
+                              observed peers.
                             </p>
                           )}
                           <label className="switch">
@@ -491,6 +494,11 @@ function App() {
                               onChange={(e) => setField("port", e.target.value)}
                             />
                           </div>
+                          <HybridSettings
+                            options={form.hybrid ?? {}}
+                            change={(value) => setField("hybrid", value)}
+                            listening={!!status.directHttpProxyPort}
+                          />
                         </div>
                       </section>
                     ) : (
@@ -612,6 +620,9 @@ function App() {
                         ),
                       },
                     ]
+                  : []),
+                ...(automatic !== null && !isLoading
+                  ? [{ id: "about", label: "About", content: <About /> }]
                   : []),
               ].filter(
                 (s) =>

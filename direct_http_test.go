@@ -296,6 +296,16 @@ func TestInterfaceDNSBindsUDPAndTCPAndDoesNotFallback(t *testing.T) {
 			t.Fatal("DNS reached the server despite a failed interface binding")
 		}
 	}
+	silent, err := net.ListenPacket("udp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer silent.Close()
+	multi, stopMulti := context.WithTimeout(context.Background(), time.Second)
+	defer stopMulti()
+	if _, err := lookupInterfaceDNS(multi, "parallel.invalid", info, []string{silent.LocalAddr().String(), udp.LocalAddr().String()}); err != nil {
+		t.Fatal("silent first resolver blocked secondary", err)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	ips, err = lookupInterfaceDNS(ctx, "slow-tcp.invalid", info, []string{udp.LocalAddr().String()})
