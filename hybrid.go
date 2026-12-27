@@ -172,6 +172,11 @@ func (p *ProxyServer) dialHybrid(entry, host, target string, route outboundRoute
 	if err != nil {
 		return nil, err
 	}
+	// With only the system path left, do a single scoped lookup inside
+	// the probe budget, including on networks with split DNS.
+	if route.rule == "GFW" && route.fallback && len(route.exits) == 0 && route.upstream == "" {
+		return p.dialGFWSystem(ctx, host, target, port, trace)
+	}
 	done := trace.startDNS()
 	ips, err := p.dnsResolver().checkPrivate(ctx, host, trace)
 	done()
@@ -230,6 +235,9 @@ func (p *ProxyServer) dialHybrid(entry, host, target string, route outboundRoute
 	if result.err != nil && route.fallback && result.trace.route != "System" && !errors.Is(result.err, errProxyLoop) && ctx.Err() == nil {
 		if len(route.exits) > 0 {
 			failed(result)
+		}
+		if route.rule == "GFW" {
+			return p.dialGFWSystem(ctx, host, target, port, trace)
 		}
 		trace.route = "System"
 		conn, err := p.dialResolved(ctx, target, outboundRoute{}, interfaceInfo{}, verbose, trace)

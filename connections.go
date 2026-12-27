@@ -72,7 +72,7 @@ func (p *ProxyServer) proxyDial(client net.Conn, entry string) httpProxyDial {
 		if err == nil {
 			err = p.rejectLoop(remote)
 		}
-		if err == errProxyLoop {
+		if err == errProxyLoop || err == errFallbackPaused {
 			return nil, nil, err
 		}
 		if usesSystemRoute(host) && rule != "Captive portal" {

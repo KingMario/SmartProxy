@@ -28,6 +28,7 @@ type qualityKey struct {
 // One trace per logical dial. Retries add time, never extra outcomes.
 type dialTrace struct {
 	// Shared only between interface attempts for this one target.
+	fallback      *fallbackState
 	systemDNSErr  error
 	systemChecked bool
 	shortAttempt  bool
@@ -137,10 +138,13 @@ func (q *qualityLog) record(start time.Time, key qualityKey, d dialTrace, conn n
 	}
 	if s.meter != nil {
 		m := s.meter
-		epoch := d.epoch
+		epoch, fallback := d.epoch, d.fallback
 		m.reportTLS = func(result int32) {
 			m.tlsResult.Store(result)
 			if epoch != nil && !epoch.quarantine(key.Route) {
+				if fallback != nil {
+					epoch.choices.fallbackTLS(fallback, result, time.Now())
+				}
 				q.history.observeTLS(epoch, historyIndex{historyKey{epoch.id, key}, now.Unix() / 3600}, result, time.Now())
 			}
 		}

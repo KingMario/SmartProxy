@@ -21,8 +21,9 @@ type exitChoice struct {
 }
 
 type exitCache struct {
-	mu      sync.Mutex
-	entries map[qualityKey]*exitChoice
+	mu        sync.Mutex
+	entries   map[qualityKey]*exitChoice
+	fallbacks map[string]*fallbackState
 }
 
 // A miss elects one caller to race. Publication via close(ready) also
@@ -80,5 +81,6 @@ func (c *exitCache) clear() {
 	}
 	c.mu.Lock()
 	clear(c.entries)
+	clear(c.fallbacks)
 	c.mu.Unlock()
 }
