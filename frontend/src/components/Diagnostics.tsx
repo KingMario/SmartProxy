@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { InterfaceRule } from "../types";
 import { fetchJson } from "../utils";
-import { relatedDomains, type DomainObservation } from "./relatedDomains";
+import {
+  relatedDomains,
+  vpnLeads,
+  type DomainObservation,
+} from "./relatedDomains";
 import "./Diagnostics.scss";
 import { BrowserEvidence } from "./BrowserEvidence";
 import { inPeriod, matchingRequests, type BrowserRow } from "./browserReport";
@@ -15,6 +19,7 @@ type Snapshot = {
   configured: boolean;
   rows: Row[];
   observations?: DomainObservation[];
+  coverage?: Record<string, "listed" | "exception" | "unlisted">;
   current?: string;
   environments?: string[];
   activity?: Record<string, { failed: number; attempts: number }>;
@@ -231,6 +236,19 @@ export default function Diagnostics({
   );
   const matchesFilter = (host: string) =>
     host.includes(filter.trim().toLowerCase());
+  const leads = useMemo(
+    () => vpnLeads(snapshot.observations ?? [], domains),
+    [snapshot.observations, domains],
+  )
+    .filter(
+      (m) =>
+        !matchedRule(rules, m.domain) &&
+        (matchesFilter(m.domain) ||
+          matchesFilter(m.anchor) ||
+          domains.includes(m.anchor) ||
+          domains.includes(m.domain)),
+    )
+    .slice(0, 5);
   const hiddenSelection = domains.filter((host) => !matchesFilter(host));
   function toggleDomain(host: string) {
     if (domains.length >= 20 && !domains.includes(host)) return;
@@ -326,7 +344,7 @@ export default function Diagnostics({
           <p>After manual changes, choose Check key & refresh.</p>
         </details>
         {error && <p role="alert">{error}</p>}
-        <fieldset disabled={!configured || busy}>
+        <fieldset disabled={busy}>
           <legend>Connections · {domains.length}/20 selected</legend>
           <div className="diag-range">
             <label>
@@ -447,6 +465,18 @@ export default function Diagnostics({
                     />
                     <span>
                       {host}
+                      {snapshot.coverage?.[host] && (
+                        <small>
+                          Current GFWList ·{" "}
+                          {
+                            {
+                              listed: "Listed",
+                              exception: "Explicit exception",
+                              unlisted: "Not listed",
+                            }[snapshot.coverage[host]]
+                          }
+                        </small>
+                      )}
                       {rule && (
                         <small>
                           Rule in editor · {rule.domain} → {rule.interface} ·
@@ -493,6 +523,55 @@ export default function Diagnostics({
                   {host} ×
                 </button>
               ))}
+            </div>
+          )}
+          {leads.length > 0 && (
+            <div className="diag-related">
+              <strong>Possible Auto VPN rules</strong>
+              <small>
+                These domains are missing from the current GFWList and used a
+                different exit.
+                {range
+                  ? " Hourly last activity only. Failures may have happened earlier."
+                  : " Compared by connection start time."}{" "}
+                Timing alone cannot confirm a dependency. Review creates a draft
+                with system fallback on. Save to apply.
+              </small>
+              <ul>
+                {leads.map((m) => (
+                  <li key={m.domain}>
+                    <span>
+                      {m.domain} · {m.route}
+                      <small>
+                        {m.failed
+                          ? range
+                            ? "Failure in hourly group"
+                            : "Connection or TLS failure"
+                          : "Connected"}{" "}
+                        · {m.seconds}s from {m.anchor} on {m.vpn}
+                        {m.sameClient ? " · Same active process" : ""}
+                      </small>
+                    </span>
+                    <button
+                      type="button"
+                      className="button button--add"
+                      aria-label={"Review Auto VPN for " + m.domain}
+                      onClick={() =>
+                        stage([
+                          ...rules,
+                          {
+                            domain: m.domain,
+                            interface: "@vpn",
+                            fallback: true,
+                          },
+                        ])
+                      }
+                    >
+                      Review Auto VPN
+                    </button>
+                  </li>
+                ))}
+              </ul>
             </div>
           )}
           {recommendations.length > 0 && (

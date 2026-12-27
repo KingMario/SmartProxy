@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 )
 
@@ -55,27 +54,76 @@ func parseDomains(raw []byte) map[string]bool {
 	}
 
 	domains := make(map[string]bool)
-	domainRegex := regexp.MustCompile(`([A-Za-z0-9.-]+\.[A-Za-z]{2,})$`)
+	// A false entry is an explicit domain exception. Never widen a
+	// path-specific exception to all traffic for its host.
 	scanner := bufio.NewScanner(strings.NewReader(content))
 	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		if line == "" || strings.HasPrefix(line, "!") || strings.HasPrefix(line, "[") || strings.HasPrefix(line, "@@") {
+		line := strings.ToLower(strings.TrimSpace(scanner.Text()))
+		line, except := strings.CutPrefix(line, "@@")
+		anchored := strings.HasPrefix(line, "||")
+		if except && !anchored || anchored && strings.Contains(line, "://") {
 			continue
 		}
 		line = strings.TrimLeft(line, "|.")
 		line = strings.TrimPrefix(strings.TrimPrefix(line, "https://"), "http://")
-		for _, sep := range []string{"/", "^", "*", "?"} {
-			if idx := strings.Index(line, sep); idx != -1 {
-				line = line[:idx]
+		if except {
+			line = strings.TrimSuffix(line, "^")
+		} else {
+			line = strings.TrimPrefix(line, "*.")
+			if i := strings.IndexAny(line, "/^?"); i >= 0 {
+				if !strings.Contains(line[:i], ".") && line[i:] != "^" {
+					continue
+				}
+				line = line[:i]
 			}
 		}
-		line = strings.Trim(line, ".")
-		match := domainRegex.FindStringSubmatch(line)
-		if len(match) > 1 {
-			domains[strings.ToLower(match[1])] = true
+		host := strings.TrimSuffix(line, ".")
+		if !validListHost(host, anchored) {
+			continue
+		}
+		if _, exists := domains[host]; !exists || except {
+			domains[host] = !except
 		}
 	}
-	return domains
+	for _, include := range domains {
+		if include {
+			return domains
+		}
+	}
+	return nil
+}
+
+func validListHost(host string, anchored bool) bool {
+	if len(host) > 253 || !anchored && !strings.Contains(host, ".") {
+		return false
+	}
+	labels := strings.Split(host, ".")
+	for _, label := range labels {
+		if !domainLabel.MatchString(label) {
+			return false
+		}
+	}
+	tld := labels[len(labels)-1]
+	return len(tld) >= 2 && (strings.HasPrefix(tld, "xn--") || strings.Trim(tld, "abcdefghijklmnopqrstuvwxyz") == "")
+}
+
+// Include the last label for explicitly anchored TLD rules. Exceptions
+// override positive matches, including those inherited from a parent.
+func listCoverage(domains map[string]bool, host string) (listed, excepted bool) {
+	host = strings.TrimSuffix(strings.ToLower(host), ".")
+	for {
+		if include, ok := domains[host]; ok {
+			if !include {
+				return false, true
+			}
+			listed = true
+		}
+		_, rest, more := strings.Cut(host, ".")
+		if !more {
+			return listed, false
+		}
+		host = rest
+	}
 }
 
 func (p *ProxyServer) installDomains(domains map[string]bool) error {
@@ -97,22 +145,13 @@ func (p *ProxyServer) isGFWDomain(host string) bool {
 }
 
 func (p *ProxyServer) isGFWDomainLocked(host string) bool {
-	if p.GFWDomains[host] {
-		return true
-	}
 	for _, domain := range p.Config.ExtraGFWDomains {
 		if host == domain || strings.HasSuffix(host, "."+domain) {
 			return true
 		}
 	}
-	parts := strings.Split(host, ".")
-	for i := 0; i < len(parts)-1; i++ {
-		suffix := strings.Join(parts[i:], ".")
-		if p.GFWDomains[suffix] {
-			return true
-		}
-	}
-	return false
+	listed, _ := listCoverage(p.GFWDomains, host)
+	return listed
 }
 
 func (p *ProxyServer) isBypassDomain(host string) bool {

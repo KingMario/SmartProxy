@@ -1,5 +1,9 @@
 import { expect, it } from "vitest";
-import { relatedDomains } from "../components/relatedDomains";
+import {
+  relatedDomains,
+  vpnLeads,
+  type DomainObservation,
+} from "../components/relatedDomains";
 
 it("ranks nearby failures across suffixes while isolating networks, entries and clients", () => {
   const anchor = {
@@ -57,4 +61,56 @@ it("uses earlier hourly observations even when the latest activity is distant an
     "3.test",
     "4.test",
   ]);
+});
+
+it("limits local VPN leads to plausible pairs and suppresses successful alternate attempts", () => {
+  const anchor: DomainObservation = {
+    domain: "host.test",
+    policy: "vpn",
+    route: "Tunnel",
+    at: 100,
+    entry: "HTTP",
+    network: 1,
+    client: 3,
+  };
+  const miss: DomainObservation = {
+    ...anchor,
+    domain: "file.test",
+    policy: "candidate",
+    route: "LAN",
+    failed: true,
+    client: undefined,
+    at: 104,
+  };
+  const same = {
+    ...miss,
+    domain: "asset.test",
+    client: 3,
+    failed: false,
+    at: 129,
+  };
+  const events = [
+    anchor,
+    miss,
+    same,
+    { ...miss, domain: "other.test", network: 2 },
+    { ...miss, domain: "wrong.test", entry: "SOCKS5" },
+    { ...miss, domain: "process.test", client: 4 },
+    { ...miss, domain: "late.test", at: 106 },
+    { ...miss, domain: "same.test", route: "Tunnel" },
+    { ...miss, domain: "noise.test", failed: false },
+    { ...miss, domain: "excluded.test", policy: undefined },
+  ];
+  expect(vpnLeads(events, []).map((m) => m.domain)).toEqual([
+    "file.test",
+    "asset.test",
+  ]);
+  expect(vpnLeads(events, ["unrelated.test"])).toEqual([]);
+  expect(
+    vpnLeads(
+      [...events, { ...miss, route: "Tunnel", failed: false }],
+      ["file.test"],
+    ),
+  ).toEqual([]);
+  expect(vpnLeads([{ ...anchor, failed: true }, miss], [])).toEqual([]);
 });

@@ -71,6 +71,7 @@ type diagnosticRow struct {
 }
 
 type diagnosticSnapshot struct {
+	Coverage     map[string]string          `json:"coverage,omitempty"`
 	Observations []domainObservation        `json:"observations,omitempty"`
 	Activity     map[string]historyActivity `json:"activity,omitempty"`
 	Rows         []diagnosticRow            `json:"rows"`
@@ -86,6 +87,7 @@ func (p *ProxyServer) diagnosticSnapshot(now time.Time, window *diagnosticWindow
 		samples := p.quality.copySamples()
 		snap.Rows = diagnosticRows(now, samples)
 		snap.Observations = liveObservations(now, samples)
+		p.annotateCoverage(&snap)
 		return snap, nil
 	}
 	if window.First <= 0 || window.Last < window.First || window.Last > now.Unix()/3600 || window.Last-window.First >= int64(historyTTL/time.Hour) {
@@ -101,7 +103,7 @@ func (p *ProxyServer) diagnosticSnapshot(now time.Time, window *diagnosticWindow
 	for _, b := range v.selected {
 		if host := diagnosticHost(b.Target); host != "" {
 			snap.Observations = append(snap.Observations, domainObservation{
-				Domain: host, Entry: b.Entry, At: b.LastSeen.Unix(), Failed: b.Success < b.Attempts || b.TLSFailed > 0,
+				rule: b.Rule, Route: b.Route, Domain: host, Entry: b.Entry, At: b.LastSeen.Unix(), Failed: b.Success < b.Attempts || b.TLSFailed > 0,
 			})
 		}
 	}
@@ -120,6 +122,7 @@ func (p *ProxyServer) diagnosticSnapshot(now time.Time, window *diagnosticWindow
 		}
 		snap.Rows = append(snap.Rows, diagnosticRow{r.tlsCounts, host, r.Route, r.Entry, int(r.Attempts), int(r.Success), int(r.Timeouts), failures, r.LastSeen, setup})
 	}
+	p.annotateCoverage(&snap)
 	return snap, nil
 }
 
