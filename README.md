@@ -19,6 +19,14 @@
     *   JSON-based configuration for easy backup/restore.
     *   One-click build script (`build.sh`) included.
 
+### Automatic system proxy (desktop)
+
+In **General**, select **Manage system proxy automatically** to use `127.0.0.1:17890` immediately and after the HTTP listener starts on future launches. The checkbox controls management. The status underneath shows whether the proxy already points here, even if configured manually. No Save is required.
+
+Windows uses the current user's WinINet settings. WinHTTP stays unchanged. macOS uses the first active physical network service in service order for HTTP and HTTPS. The account needs permission to edit it. Authenticated macOS proxy services are left alone. The service console does not manage the logged-in user's proxy.
+
+Turning management off or quitting from the tray restores the previous settings for endpoints still under SmartProxy's control. If an existing manual proxy already pointed to this listener, SmartProxy disables it on release. On macOS a previously empty disabled proxy may retain an inactive address. The preference and recovery information live next to the desktop configuration in `config.json.system-proxy.json`. Forced termination may leave the proxy pointing to the stopped application. Relaunch SmartProxy and quit normally to restore it.
+
 ### Optional interface rules
 
 Open **Interface Rules**, choose **Add rule**, enter a domain without a URL scheme

@@ -103,13 +103,18 @@ func main() {
 		go p.Start()
 	}
 
-	setupAPIHandlers(p)
-
 	// Start GUI server
 	guiListener, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", *guiPort))
 	if err != nil {
 		log.Fatalf("Failed to start GUI server: %v", err)
 	}
+	if platform := desktopProxyPlatform(); platform.scope != nil {
+		p.proxyControl = &proxyControl{path: *configPath + ".system-proxy.json", osProxy: platform}
+		if err := p.proxyControl.start(); err != nil {
+			p.addLog("System proxy: " + err.Error())
+		}
+	}
+	setupAPIHandlers(p)
 	*guiPort = guiListener.Addr().(*net.TCPAddr).Port
 	fmt.Printf("[*] GUI Console: http://127.0.0.1:%d\n", *guiPort)
 
@@ -169,6 +174,11 @@ func main() {
 			}
 		}()
 	}, func() {
+		if p.proxyControl != nil {
+			if err := p.proxyControl.quit(); err != nil {
+				log.Printf("System proxy: %v", err)
+			}
+		}
 		p.Stop()
 		stopInterfaceMonitor()
 		stopHistory()

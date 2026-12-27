@@ -6,6 +6,7 @@ import AppHeader from "./components/AppHeader";
 import Diagnostics from "./components/Diagnostics";
 import InterfaceRules from "./components/InterfaceRules";
 import About from "./components/About";
+import SystemProxySwitch from "./components/SystemProxySwitch";
 import HybridSettings from "./components/HybridSettings";
 import ConnectionsPanel from "./components/ConnectionsPanel";
 import QualityPanel from "./components/QualityPanel";
@@ -450,6 +451,7 @@ function App() {
                             system route. The built-in list updates
                             automatically over reachable interfaces.
                           </p>
+                          {status.systemProxyControl && <SystemProxySwitch />}
                           {portal?.state !== "captive" && access}
                           {automatic && (
                             <p>

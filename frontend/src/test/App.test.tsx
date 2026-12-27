@@ -76,6 +76,39 @@ describe("App", () => {
     vi.clearAllMocks();
   });
 
+  it("shows the real system proxy separately and applies management without saving the form", async () => {
+    setupMocks({ zeroConfig: true, vpnProtectionSupported: true });
+    const fallback = mockFetchJson.getMockImplementation() as typeof fetchJson;
+    let active = true,
+      enabled = false;
+    const commands: boolean[] = [];
+    mockFetchJson.mockImplementation((url: string, init?: RequestInit) => {
+      if (url === "/api/status")
+        return Promise.resolve({ running: true, systemProxyControl: true });
+      if (url === "/api/system-proxy") {
+        if (init?.method === "POST") {
+          enabled = JSON.parse(String(init.body)).enabled;
+          commands.push(enabled);
+          active = enabled;
+        }
+        return Promise.resolve({ scope: "Wi-Fi", enabled, active });
+      }
+      return fallback(url, init);
+    });
+    await renderApp();
+    const toggle = await screen.findByRole("checkbox", {
+      name: "Manage system proxy automatically",
+    });
+    expect(await screen.findByText(/Wi-Fi · Using 17890/)).toBeVisible();
+    expect(toggle).not.toBeChecked();
+    await user.click(toggle);
+    await waitFor(() => expect(toggle).toBeChecked());
+    await user.click(toggle);
+    expect(await screen.findByText(/Wi-Fi · Not using 17890/)).toBeVisible();
+    expect(commands).toEqual([true, false]);
+    expect(mockPost).not.toHaveBeenCalled();
+  });
+
   it("keeps a network sign-in notice across tabs and requests a local recheck", async () => {
     setupMocks({ zeroConfig: true, vpnProtectionSupported: true });
     const fallback = mockFetchJson.getMockImplementation() as typeof fetchJson;

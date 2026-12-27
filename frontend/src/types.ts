@@ -76,6 +76,7 @@ export type FormState = {
 };
 
 export type StatusResponse = {
+  systemProxyControl?: boolean;
   portal?: {
     state: "captive" | "online" | "unknown" | "checking" | "no-exit";
     interface?: string;

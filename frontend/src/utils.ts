@@ -177,6 +177,7 @@ export function getConfigSignature(config: ConfigResponse): string {
 export function normalizeStatus(nextStatus: StatusResponse): StatusResponse {
   return {
     portal: nextStatus.portal,
+    systemProxyControl: nextStatus.systemProxyControl,
     connectionMonitor: nextStatus.connectionMonitor,
     qualityMonitor: nextStatus.qualityMonitor,
     credentialManager: nextStatus.credentialManager,

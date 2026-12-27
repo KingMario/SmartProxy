@@ -10,6 +10,7 @@ import (
 )
 
 type ProxyServer struct {
+	proxyControl        *proxyControl
 	configMu            sync.Mutex
 	serviceMode         bool
 	portalWake          chan struct{}
