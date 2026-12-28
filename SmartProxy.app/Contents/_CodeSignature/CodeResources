@@ -8,6 +8,14 @@
 		<data>
 		9G7HHNiFbO3ajf+Jt5dDVWIbmt0=
 		</data>
+		<key>Resources/LGPL-2.1.txt</key>
+		<data>
+		cU9EoEt4B/QgfmRdV6pzJA5+XWk=
+		</data>
+		<key>Resources/THIRD_PARTY_NOTICES.md</key>
+		<data>
+		wjsYD9LEvKmWN7Zb20gGGdBVPGc=
+		</data>
 		<key>Resources/gfwlist.txt</key>
 		<data>
 		IIa8+VCwDvThIS5dvC2IM77+a1g=
@@ -15,11 +23,34 @@
 	</dict>
 	<key>files2</key>
 	<dict>
+		<key>Helpers/SmartProxyVPN</key>
+		<dict>
+			<key>cdhash</key>
+			<data>
+			H1YRTZ+imBcQ5Dvkyw5KMZuYE28=
+			</data>
+			<key>requirement</key>
+			<string>cdhash H"1f56114d9fa2981710e43be4cb0e4a319b98136f"</string>
+		</dict>
 		<key>Resources/AppIcon.icns</key>
 		<dict>
 			<key>hash2</key>
 			<data>
 			uQ5pFhSyOMJxmzaEiaTkCg7oWVXWZocVoHGKLs6sdrQ=
+			</data>
+		</dict>
+		<key>Resources/LGPL-2.1.txt</key>
+		<dict>
+			<key>hash2</key>
+			<data>
+			IOUP56rj5WN46/BBfZ3pBPVaDmHk3zFTM+YypNNVXZU=
+			</data>
+		</dict>
+		<key>Resources/THIRD_PARTY_NOTICES.md</key>
+		<dict>
+			<key>hash2</key>
+			<data>
+			n2y0H9qyKPSoIPqTSNanwniDBjXnQd1HbRlEyPLNrnQ=
 			</data>
 		</dict>
 		<key>Resources/gfwlist.txt</key>

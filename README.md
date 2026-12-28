@@ -21,9 +21,13 @@
 
 ### Automatic system proxy (desktop)
 
-In **General**, select **Manage system proxy automatically** to use `127.0.0.1:17890` immediately and after the HTTP listener starts on future launches. The checkbox controls management. The status underneath shows whether the proxy already points here, even if configured manually. No Save is required.
+In **General**, select **Manage system proxy automatically** to use `127.0.0.1:17890` immediately and after the HTTP listener starts on future launches. The checkbox controls management. The status underneath shows whether the proxy already points here, even if configured manually. No Save is required. The service console does not manage the logged-in user's proxy.
 
-Windows uses the current user's WinINet settings. WinHTTP stays unchanged. macOS uses the first active physical network service in service order for HTTP and HTTPS. The account needs permission to edit it. Authenticated macOS proxy services are left alone. The service console does not manage the logged-in user's proxy.
+Windows uses the current user's WinINet settings. WinHTTP stays unchanged. macOS sets HTTP and HTTPS on the first active physical service in service order. Authenticated services are left alone. The status reports the effective global HTTP and HTTPS endpoints.
+
+When a VPN becomes the primary network (utun), macOS requests administrator authorization for a session helper. Approve it once per desktop session with management enabled. The helper follows primary service and proxy changes, including VPN reconnects. It only manages runtime HTTP and HTTPS settings for the primary tunnel. It leaves existing third-party proxies, PAC, DNS, routes and VPN connections alone. Switching away from a tunnel, disabling management or exiting releases the runtime settings. If authorization is declined, toggle management off and on to retry.
+
+The macOS build uses Swift and Go. Run `swiftc -D TEST macos/main.swift macos/VPNProxyTests.swift -o "$TMPDIR/SmartProxyVPNTests" && "$TMPDIR/SmartProxyVPNTests"` to exercise the helper with an in-memory network store.
 
 Turning management off or quitting from the tray restores the previous settings for endpoints still under SmartProxy's control. If an existing manual proxy already pointed to this listener, SmartProxy disables it on release. On macOS a previously empty disabled proxy may retain an inactive address. The preference and recovery information live next to the desktop configuration in `config.json.system-proxy.json`. Forced termination may leave the proxy pointing to the stopped application. Relaunch SmartProxy and quit normally to restore it.
 

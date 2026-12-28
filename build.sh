@@ -25,7 +25,12 @@ if [ -f "gfwlist.txt" ]; then
 fi
 
 # Build the binary (it will now include embedded assets)
-go build -o "${BINARY_DEST}" .
+HELPER="${APP_BUNDLE}/Contents/Helpers/SmartProxyVPN"
+mkdir -p "$(dirname "$HELPER")"
+swiftc -O macos/main.swift -o "$HELPER"
+codesign --force --sign - "$HELPER"
+HELPER_HASH=$(shasum -a 256 "$HELPER" | cut -d' ' -f1)
+go build -ldflags "-X main.vpnHelperHash=$HELPER_HASH" -o "${BINARY_DEST}" .
 
 if [ -f "${BINARY_DEST}" ]; then
     chmod +x "${BINARY_DEST}"

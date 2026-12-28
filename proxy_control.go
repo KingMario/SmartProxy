@@ -33,10 +33,12 @@ type proxySettings struct {
 }
 
 type proxyPlatform struct {
-	scope func() (string, error)
-	read  func(string) (proxySettings, error)
-	write func(string, proxySettings, proxySettings) error
-	local proxySettings
+	scope     func() (string, error)
+	read      func(string) (proxySettings, error)
+	write     func(string, proxySettings, proxySettings) error
+	local     proxySettings
+	watch     func() func()
+	effective func(*proxyView)
 }
 
 // A separate user-only file survives forced upgrades. The previous endpoints
@@ -48,11 +50,12 @@ type proxyLease struct {
 }
 
 type proxyControl struct {
-	mu      sync.Mutex
-	path    string
-	osProxy proxyPlatform
-	lease   proxyLease
-	closing bool
+	mu        sync.Mutex
+	path      string
+	osProxy   proxyPlatform
+	lease     proxyLease
+	closing   bool
+	stopWatch func()
 }
 
 type proxyView struct {
@@ -79,7 +82,22 @@ func (m *proxyControl) store(next proxyLease) error {
 	return nil
 }
 
+func (m *proxyControl) syncWatch() {
+	if m.osProxy.watch == nil {
+		return
+	}
+	if m.lease.Enabled && !m.closing {
+		if m.stopWatch == nil {
+			m.stopWatch = m.osProxy.watch()
+		}
+	} else if m.stopWatch != nil {
+		m.stopWatch()
+		m.stopWatch = nil
+	}
+}
+
 func (m *proxyControl) start() error {
+	defer m.syncWatch()
 	data, err := os.ReadFile(m.path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -119,6 +137,7 @@ func (m *proxyControl) retryOffline() {
 	if m.closing || !m.lease.Enabled || m.lease.Previous != nil {
 		return
 	}
+	defer m.syncWatch()
 	if errors.Is(m.enable(), errNoProxyService) {
 		time.AfterFunc(10*time.Second, m.retryOffline)
 	}
@@ -209,6 +228,7 @@ func (m *proxyControl) quit() error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.closing = true
+	m.syncWatch()
 	if !m.lease.Enabled {
 		return nil
 	}
@@ -225,6 +245,10 @@ func (m *proxyControl) view() proxyView {
 		var current proxySettings
 		current, err = m.osProxy.read(v.Scope)
 		v.Active = current.HTTP == m.osProxy.local.HTTP && current.HTTPS == m.osProxy.local.HTTPS && err == nil
+	}
+	if m.osProxy.effective != nil {
+		m.osProxy.effective(&v)
+		return v
 	}
 	if err != nil {
 		v.Error = err.Error()
@@ -269,6 +293,7 @@ func (m *proxyControl) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			err = m.restore(false)
 		}
 	}
+	m.syncWatch()
 	v := m.view()
 	if err != nil {
 		v.Error = err.Error()

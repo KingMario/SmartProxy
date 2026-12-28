@@ -162,3 +162,41 @@ func TestProxyControlDelayedNetwork(t *testing.T) {
 		t.Fatal("retry after exit")
 	}
 }
+
+func TestProxyWatchLifecycle(t *testing.T) {
+	m, _ := testProxyControl(t)
+	starts, stops := 0, 0
+	m.osProxy.watch = func() func() { starts++; return func() { stops++ } }
+	m.osProxy.effective = func(v *proxyView) { v.Scope = "utun8"; v.Active = false }
+	if err := m.start(); err != nil || starts != 0 {
+		t.Fatal(err)
+	}
+	set := func(value string) {
+		r := httptest.NewRequest("POST", "http://127.0.0.1:9000/api/system-proxy", strings.NewReader(`{"enabled":`+value+`}`))
+		r.RemoteAddr = "127.0.0.1:9001"
+		r.Header.Set("Origin", "http://"+r.Host)
+		r.Header.Set("X-SmartProxy-Observe", "1")
+		w := httptest.NewRecorder()
+		m.ServeHTTP(w, r)
+		if w.Code != 200 || !strings.Contains(w.Body.String(), `"active":false,"scope":"utun8"`) {
+			t.Fatal(w.Body.String())
+		}
+	}
+	set("true")
+	set("true")
+	set("false")
+	set("true")
+	if starts != 2 || stops != 1 {
+		t.Fatal(starts, stops)
+	}
+	if err := m.quit(); err != nil || stops != 2 {
+		t.Fatal(err, stops)
+	}
+	next := &proxyControl{path: m.path, osProxy: m.osProxy}
+	if err := next.start(); err != nil || starts != 3 {
+		t.Fatal(err, starts)
+	}
+	if err := next.quit(); err != nil || stops != 3 {
+		t.Fatal(err, stops)
+	}
+}
