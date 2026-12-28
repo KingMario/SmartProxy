@@ -1,7 +1,8 @@
 import Foundation
 import SystemConfiguration
+import Security
 
-// The only input from the app is the lifetime of a local socket. Network
+// The only input from the app is the lifetime of an XPC session. Network
 // service IDs and proxy dictionaries always come from SystemConfiguration.
 typealias Settings = [String: Any]
 let endpoint: Settings = ["HTTPEnable": 1, "HTTPProxy": "127.0.0.1", "HTTPPort": 17890,
@@ -110,21 +111,51 @@ final class Monitor {
 #if TEST
 runTests()
 #else
-guard CommandLine.arguments.count == 2, getuid() == 0 else { exit(1) }
-var address = sockaddr_un()
-address.sun_family = sa_family_t(AF_UNIX)
-let path = CommandLine.arguments[1].utf8CString
-guard path.count <= MemoryLayout.size(ofValue: address.sun_path) else { exit(1) }
-withUnsafeMutableBytes(of: &address.sun_path) { buffer in buffer.copyBytes(from: path.map { UInt8(bitPattern: $0) }) }
-let fd = socket(AF_UNIX, SOCK_STREAM, 0)
-let result = withUnsafePointer(to: &address) {
-    $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-        connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
-    }
+let service = "studio.mario.smartproxy.vpn"
+
+// Both peers run the same signed executable. Pin the running code, including
+// for local builds where no developer Team ID is available.
+func peerRequirement() -> String {
+    var code: SecCode?
+    var binary: SecStaticCode?
+    var info: CFDictionary?
+    guard SecCodeCopySelf([], &code) == errSecSuccess, let code = code,
+          SecCodeCopyStaticCode(code, [], &binary) == errSecSuccess, let binary = binary,
+          SecCodeCopySigningInformation(binary, [], &info) == errSecSuccess,
+          let hash = (info as? [String: Any])?[kSecCodeInfoUnique as String] as? Data,
+          hash.count == 20 else { exit(1) }
+    return "cdhash H\"" + hash.map { String(format: "%02x", $0) }.joined() + "\""
 }
-guard result == 0 else { exit(1) }
+
+@objc protocol VPNControl {
+    func begin(reply: @escaping (Bool) -> Void)
+    func end(reply: @escaping (Bool) -> Void)
+}
+
+func runClient() -> Never {
+    let connection = NSXPCConnection(machServiceName: service, options: .privileged)
+    connection.setCodeSigningRequirement(peerRequirement())
+    connection.remoteObjectInterface = NSXPCInterface(with: VPNControl.self)
+    connection.invalidationHandler = { exit(1) }
+    connection.interruptionHandler = { exit(1) }
+    connection.resume()
+    guard let remote = connection.remoteObjectProxyWithErrorHandler({ _ in exit(1) }) as? VPNControl else { exit(1) }
+    remote.begin { ok in
+        guard ok else { exit(1) }
+        DispatchQueue.global().async {
+            var byte: UInt8 = 0
+            while read(STDIN_FILENO, &byte, 1) < 0 && errno == EINTR {}
+            remote.end { released in exit(released ? 0 : 1) }
+        }
+    }
+    withExtendedLifetime(connection) { dispatchMain() }
+}
+
+if CommandLine.arguments == [CommandLine.arguments[0], "--client"], getuid() != 0 { runClient() }
+guard CommandLine.arguments.count == 1, getuid() == 0 else { exit(1) }
+var owner: UUID?
 let store: SCDynamicStore = SCDynamicStoreCreate(nil, "SmartProxy VPN" as CFString, { _, _, _ in
-    monitor.refresh()
+    if owner != nil { monitor.refresh() }
 }, nil)!
 let monitor: Monitor = Monitor(read: { SCDynamicStoreCopyValue(store, $0 as CFString) as? Settings },
                       write: { key, value in
@@ -134,13 +165,47 @@ let monitor: Monitor = Monitor(read: { SCDynamicStoreCopyValue(store, $0 as CFSt
 let patterns = ["^State:/Network/Global/IPv[46]$", "^State:/Network/Service/[^/]+/Proxies$"]
 guard SCDynamicStoreSetNotificationKeys(store, nil, patterns as CFArray),
       SCDynamicStoreSetDispatchQueue(store, .main) else { exit(1) }
-let lifetime = DispatchSource.makeReadSource(fileDescriptor: fd, queue: .main)
-lifetime.setEventHandler {
-    let ok = monitor.release()
-    close(fd)
-    exit(ok ? 0 : 1)
+
+final class Session: NSObject, VPNControl {
+    let id = UUID()
+
+    func begin(reply: @escaping (Bool) -> Void) {
+        DispatchQueue.main.async {
+            guard owner == nil || owner == self.id else { reply(false); return }
+            owner = self.id
+            monitor.refresh()
+            reply(true)
+        }
+    }
+
+    func end(reply: @escaping (Bool) -> Void) {
+        DispatchQueue.main.async {
+            guard owner == self.id else { reply(true); return }
+            let released = monitor.release()
+            owner = nil
+            reply(released)
+        }
+    }
 }
-lifetime.resume()
-monitor.refresh()
+
+final class Listener: NSObject, NSXPCListenerDelegate {
+    func listener(_ listener: NSXPCListener, shouldAcceptNewConnection connection: NSXPCConnection) -> Bool {
+        var user: uid_t = 0
+        guard SCDynamicStoreCopyConsoleUser(nil, &user, nil) != nil,
+              user != 0, user == connection.effectiveUserIdentifier else { return false }
+        let session = Session()
+        connection.exportedInterface = NSXPCInterface(with: VPNControl.self)
+        connection.exportedObject = session
+        connection.invalidationHandler = { session.end { _ in } }
+        connection.resume()
+        return true
+    }
+}
+
+let delegate = Listener()
+let listener = NSXPCListener(machServiceName: service)
+listener.setConnectionCodeSigningRequirement(peerRequirement())
+listener.delegate = delegate
+listener.resume()
 dispatchMain()
 #endif

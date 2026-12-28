@@ -27,10 +27,17 @@
 		<dict>
 			<key>cdhash</key>
 			<data>
-			H1YRTZ+imBcQ5Dvkyw5KMZuYE28=
+			FFW0KxAZ5LbkUH4WKfx9cv5vDKc=
 			</data>
 			<key>requirement</key>
-			<string>cdhash H"1f56114d9fa2981710e43be4cb0e4a319b98136f"</string>
+			<string>cdhash H"1455b42b1019e4b6e4507e1629fc7d72fe6f0ca7"</string>
+		</dict>
+		<key>Library/LaunchDaemons/studio.mario.smartproxy.vpn.plist</key>
+		<dict>
+			<key>hash2</key>
+			<data>
+			DhNy+7ul+pfFi2ufmdaUCsj/qz7SXaEnJkdcpI5bN40=
+			</data>
 		</dict>
 		<key>Resources/AppIcon.icns</key>
 		<dict>

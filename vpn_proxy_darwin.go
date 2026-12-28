@@ -2,8 +2,7 @@ package main
 
 import (
 	"context"
-	"errors"
-	"net"
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,9 +10,6 @@ import (
 	"sync"
 	"time"
 )
-
-// Pinned by build.sh after signing the nested executable.
-var vpnHelperHash string
 
 type vpnWatcher struct {
 	mu      sync.Mutex
@@ -91,108 +87,74 @@ func (v *vpnWatcher) message(s string) {
 func (v *vpnWatcher) start() func() {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
-	wake := make(chan struct{}, 1)
-	notify := func() {
-		select {
-		case wake <- struct{}{}:
-		default:
-		}
-	}
-	stop, err := observeInterfaceChanges(notify)
-	if err != nil {
-		stop = func() {}
-	}
 	v.message("")
 	go func() {
 		defer close(done)
-		defer stop()
-		ticker := time.NewTicker(15 * time.Second)
-		defer ticker.Stop()
-		notify()
-		for {
+		exe, err := os.Executable()
+		if err != nil {
+			v.message("Cannot locate SmartProxy.")
+			return
+		}
+		helper := filepath.Join(filepath.Dir(exe), "..", "Helpers", "SmartProxyVPN")
+		if _, err = os.Stat(helper); err != nil {
+			v.message("Install the complete SmartProxy app to manage VPN proxies.")
+			return
+		}
+		install := true
+		for ctx.Err() == nil {
+			switch vpnService(install) {
+			case 1:
+				v.message("")
+				err = runVPNClient(ctx, helper)
+				if ctx.Err() != nil {
+					if err != nil {
+						log.Printf("VPN helper release: %v", err)
+					}
+					return
+				}
+				v.message("Cannot connect to the VPN helper. Check SmartProxy in Login Items & Extensions.")
+			case 2:
+				v.message("Allow SmartProxy in System Settings → General → Login Items & Extensions.")
+			default:
+				v.message("Could not register the VPN helper. Check the app signature and installation.")
+				return
+			}
+			install = false
 			select {
 			case <-ctx.Done():
 				return
-			case <-ticker.C:
-			case <-wake:
+			case <-time.After(3 * time.Second):
 			}
-			if primaryTunnel() == "" {
-				continue
-			}
-			v.message("Waiting for macOS authorization to manage VPN proxies.")
-			if v.runVPNHelper(ctx) != nil && ctx.Err() == nil {
-				v.message("VPN proxy helper unavailable. Toggle automatic management off and on to authorize again.")
-			}
-			return
 		}
 	}()
 	return func() { cancel(); <-done }
 }
 
-// Run only the pinned helper from a root-private copy. No network values
-// or application paths are interpolated into the authorization script.
-const authorizeVPN = `on run argv
- set sourceFile to quoted form of (item 1 of argv)
- set digest to quoted form of (item 2 of argv)
- set channel to quoted form of (item 3 of argv)
- set scriptText to "set -eu
-d=$(/usr/bin/mktemp -d /private/var/run/SmartProxy.XXXXXX)
-trap '/bin/rm -f \"$d/helper\"; /bin/rmdir \"$d\"' EXIT
-/bin/cat " & sourceFile & " > \"$d/helper\"
-sum=$(/usr/bin/openssl dgst -sha256 -r \"$d/helper\")
-[ \"${sum%% *}\" = " & digest & " ]
-/bin/chmod 700 \"$d/helper\"
-\"$d/helper\" " & channel
- with timeout of 2147483 seconds
- do shell script scriptText with administrator privileges with prompt "SmartProxy needs permission to manage HTTP and HTTPS proxy settings while a VPN is primary."
- end timeout
-end run`
-
-func (v *vpnWatcher) runVPNHelper(ctx context.Context) error {
-	exe, err := os.Executable()
-	if err != nil || len(vpnHelperHash) != 64 {
-		return errors.New("missing signed VPN helper")
-	}
-	helper := filepath.Join(filepath.Dir(exe), "..", "Helpers", "SmartProxyVPN")
-	dir, err := os.MkdirTemp("/private/tmp", "smartproxy-")
+// Stdin closes on exit or a crash. Wait for the daemon's restoration
+// reply before the desktop stops its listener.
+func runVPNClient(ctx context.Context, helper string) error {
+	cmd := exec.Command(helper, "--client")
+	pipe, err := cmd.StdinPipe()
 	if err != nil {
 		return err
 	}
-	defer os.RemoveAll(dir)
-	path := filepath.Join(dir, "control")
-	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
-	if err != nil {
-		return err
-	}
-	defer listener.Close()
-	cmd := exec.Command("/usr/bin/osascript", "-e", authorizeVPN, helper, vpnHelperHash, path)
+	defer pipe.Close()
 	if err = cmd.Start(); err != nil {
 		return err
 	}
-	exited := make(chan error, 1)
-	go func() { exited <- cmd.Wait(); listener.Close() }()
-	stop := context.AfterFunc(ctx, func() { listener.Close() })
-	defer stop()
-	conn, err := listener.AcceptUnix()
-	if err != nil {
-		_ = cmd.Process.Kill()
-		return err
-	}
-	defer conn.Close()
-	listener.Close()
-	v.message("")
+	finished := make(chan error, 1)
+	go func() { finished <- cmd.Wait() }()
 	select {
+	case err = <-finished:
+		return err
 	case <-ctx.Done():
-		// EOF triggers restoration. Wait for the helper to finish before
-		// releasing the physical service or shutting down the HTTP listener.
-		conn.CloseWrite()
+		pipe.Close()
 		select {
-		case err = <-exited:
+		case err = <-finished:
 			return err
 		case <-time.After(5 * time.Second):
-			return errors.New("VPN proxy restoration timed out")
+			_ = cmd.Process.Kill()
+			return <-finished
 		}
-	case <-exited:
-		return errors.New("VPN helper stopped")
 	}
 }
