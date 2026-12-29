@@ -43,20 +43,52 @@ func testHTTPProxy(t *testing.T, p *ProxyServer, direct bool) string {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { listener.Close() })
-	go func() {
-		for {
-			conn, err := listener.Accept()
-			if err != nil {
-				return
-			}
-			if direct {
-				go p.handleHTTPConnectionWithDial(conn, p.proxyDial(conn, "Fixed HTTP"))
-			} else {
-				go p.handleHTTPConnection(conn)
-			}
-		}
-	}()
+	entry := "HTTP"
+	if direct {
+		entry = "Fixed HTTP"
+	}
+	go p.serveHTTPProxy(listener, entry)
 	return "http://" + listener.Addr().String()
+}
+
+func TestPlainHTTPProxyReusesRedirectConnection(t *testing.T) {
+	var hops atomic.Int32
+	var first atomic.Value
+	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if hops.Add(1) == 1 {
+			first.Store(r.RemoteAddr)
+		} else if first.Load() != r.RemoteAddr {
+			t.Error("redirect opened another origin connection")
+		}
+		if got := strings.Join(r.Header.Values("Connection"), ","); got != "" {
+			t.Errorf("unexpected upstream Connection: %q", got)
+		}
+		if r.Header.Get("Keep-Alive") != "" || r.Header.Get("Proxy-Connection") != "" {
+			t.Error("forwarded client keep-alive headers")
+		}
+		if r.URL.Path == "/" {
+			http.Redirect(w, r, "/next", http.StatusTemporaryRedirect)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer origin.Close()
+	proxy, _ := url.Parse(testHTTPProxy(t, &ProxyServer{zeroConfig: true}, false))
+	tr := &http.Transport{Proxy: http.ProxyURL(proxy)}
+	defer tr.CloseIdleConnections()
+	client := &http.Client{Transport: tr, Timeout: 4 * time.Second}
+	req, _ := http.NewRequest(http.MethodGet, origin.URL, nil)
+	req.Header.Set("Connection", "keep-alive")
+	req.Header.Set("Keep-Alive", "timeout=60")
+	req.Header.Set("Proxy-Connection", "keep-alive")
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusNoContent || resp.Close || hops.Load() != 2 {
+		t.Fatalf("HTTP %d, close=%v, hops=%d", resp.StatusCode, resp.Close, hops.Load())
+	}
 }
 
 func TestFixedHTTPBypassesRoutingForHTTPAndCONNECT(t *testing.T) {

@@ -1,94 +1,40 @@
 package main
 
 import (
-	"bytes"
-	"io"
-	"strconv"
+	"net/http"
 	"strings"
 	"time"
 
 	"golang.org/x/net/publicsuffix"
 )
 
-// Forward immediately; inspect at most one status line and Location header.
-// No form, response body or URL is kept in the network epoch.
-type portalHeaderWriter struct {
-	publish    func()
-	dst        io.Writer
-	host       string
-	state      *portalState
-	wake       func()
-	line       []byte
-	size, code int
-	done       bool
-}
-
-func (w *portalHeaderWriter) Write(b []byte) (int, error) {
-	if !w.done {
-		w.inspect(b)
-		if w.done && w.publish != nil {
-			w.publish()
-		}
+// Inspect final response metadata only, before publishing quality samples.
+func (p *ProxyServer) observeHTTPResponse(m *transferMeter, host string, res *http.Response) {
+	defer m.publishHTTP()
+	if m == nil || m.portal == nil {
+		return
 	}
-	return w.dst.Write(b)
-}
-
-func (w *portalHeaderWriter) inspect(b []byte) {
-	for len(b) > 0 {
-		end := bytes.IndexByte(b, '\n')
-		n := end + 1
-		if end < 0 {
-			n = len(b)
-		}
-		w.size += n
-		if w.size > 16384 {
-			w.done = true
-			w.line = nil
+	var to string
+	switch res.StatusCode {
+	case 511:
+	case 301, 302, 303, 307, 308:
+		raw := strings.TrimSpace(res.Header.Get("Location"))
+		if len(raw) > 16384 {
 			return
 		}
-		w.line = append(w.line, b[:n]...)
-		b = b[n:]
-		if end < 0 {
+		if strings.HasPrefix(raw, "//") {
+			raw = "http:" + raw
+		}
+		u := parsePortalURL(raw)
+		if u == nil {
 			return
 		}
-		line := strings.TrimSpace(string(w.line))
-		w.line = nil
-		if line == "" {
-			w.done = true
-			return
-		}
-		if w.code == 0 {
-			f := strings.Fields(line)
-			if len(f) < 2 || !strings.HasPrefix(f[0], "HTTP/1.") {
-				w.done = true
-				return
-			}
-			w.code, _ = strconv.Atoi(f[1])
-			switch w.code {
-			case 301, 302, 303, 307, 308:
-			case 511:
-				w.done = true
-				if w.state.observe(w.host, "", true, time.Now()) {
-					w.wake()
-				}
-				return
-			default:
-				w.done = true
-				return
-			}
-		} else if k, v, ok := strings.Cut(line, ":"); ok && strings.EqualFold(k, "Location") {
-			w.done = true
-			raw := strings.TrimSpace(v)
-			if strings.HasPrefix(raw, "//") {
-				raw = "http:" + raw
-			}
-			if u := parsePortalURL(raw); u != nil {
-				if w.state.observe(w.host, u.Hostname(), false, time.Now()) {
-					w.wake()
-				}
-			}
-			return
-		}
+		to = u.Hostname()
+	default:
+		return
+	}
+	if m.portal.observe(host, to, res.StatusCode == 511, time.Now()) {
+		p.requestPortalCheck()
 	}
 }
 

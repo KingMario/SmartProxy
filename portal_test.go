@@ -1,11 +1,11 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -96,13 +96,8 @@ func TestPortalPassiveAndExpiry(t *testing.T) {
 		t.Fatal("weak signal")
 	}
 
-	var out bytes.Buffer
-	w := portalHeaderWriter{dst: &out, state: s, host: "second.org", wake: p.requestPortalCheck}
-	raw := "HTTP/1.1 302 Found\r\nLocation: //login.example/path?code=secret\r\n\r\nbody"
-	for i := range raw {
-		w.Write([]byte{raw[i]})
-	}
-	if out.String() != raw || len(p.portalWake) != 1 || !e.protects("LOGIN.EXAMPLE.") || e.protects("other.example") {
+	p.observeHTTPResponse(&transferMeter{portal: s}, "second.org", &http.Response{StatusCode: 302, Header: http.Header{"Location": {"//login.example/path?code=secret"}}})
+	if len(p.portalWake) != 1 || !e.protects("LOGIN.EXAMPLE.") || e.protects("other.example") {
 		t.Fatal("wrong scope or relay")
 	}
 	s.observe("login.example", "auth.example", false, now)
@@ -132,8 +127,8 @@ func TestPortalQuarantine(t *testing.T) {
 	k := qualityKey{Target: "first.example:80", Entry: "HTTP"}
 	d := dialTrace{epoch: e, route: e.physical}
 	m := q.record(time.Now(), k, d, a, nil)
-	w := portalHeaderWriter{dst: &bytes.Buffer{}, state: e.portal, host: "first.example", wake: p.requestPortalCheck, publish: m.publishHTTP}
-	w.Write([]byte("HTTP/1.1 511 Network Authentication Required\r\n\r\n"))
+	m.portal = e.portal
+	p.observeHTTPResponse(m, "first.example", &http.Response{StatusCode: 511})
 	m.publishHTTP()
 	q.record(time.Now(), k, d, nil, context.DeadlineExceeded)
 	if len(q.samples) != 0 || len(q.history.buckets) != 0 || !e.protects("first.example") {
@@ -174,12 +169,10 @@ func TestPortalNormalHTTP(t *testing.T) {
 		t.Fatal("stale redirect")
 	}
 	m := q.record(now, qualityKey{Target: "first.example:80", Entry: "Fixed HTTP"}, dialTrace{epoch: e, route: e.physical}, a, nil)
-	var out bytes.Buffer
-	w := portalHeaderWriter{dst: &out, state: s, host: "first.example", wake: p.requestPortalCheck, publish: m.publishHTTP}
-	raw := "HTTP/1.1 200 OK\r\n\r\nHTTP/1.1 511 fake\r\n"
-	w.Write([]byte(raw))
+	m.portal = s
+	p.observeHTTPResponse(m, "first.example", &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader("HTTP/1.1 511 fake"))})
 	m.publishHTTP()
-	if out.String() != raw || len(q.samples) != 1 || len(q.history.buckets) != 1 || e.protects("first.example") {
+	if len(q.samples) != 1 || len(q.history.buckets) != 1 || e.protects("first.example") {
 		t.Fatal("normal response lost or body interpreted as header")
 	}
 }

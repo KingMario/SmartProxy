@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestProxySelfDetection(t *testing.T) {
@@ -88,13 +87,7 @@ func TestReturningConnect(t *testing.T) {
 	}
 	defer l.Close()
 	p := &ProxyServer{}
-	go func() {
-		c, err := l.Accept()
-		if err == nil {
-			c.SetDeadline(time.Now().Add(2 * time.Second))
-			p.handleHTTPConnection(c)
-		}
-	}()
+	go p.serveHTTPProxy(l, "HTTP")
 	if _, err := p.dialViaProxy(l.Addr().String(), "example.test:443", &dialTrace{}); err == nil || !strings.Contains(err.Error(), "508") {
 		t.Fatalf("expected returning CONNECT rejection, got %v", err)
 	}
