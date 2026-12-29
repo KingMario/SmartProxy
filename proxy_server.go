@@ -206,7 +206,7 @@ func (p *ProxyServer) handleConnection(client net.Conn) {
 func relayTunnel(client net.Conn, reader io.Reader, remote net.Conn, meter *transferMeter) {
 	var downstream io.Reader = remote
 	if meter.reportTLS != nil {
-		obs := &tlsObserver{report: meter.reportTLS}
+		obs := &tlsObserver{report: meter.reportTLS, slowHello: meter.slowHello}
 		reader = observedReader{reader, obs, true}
 		downstream = observedReader{remote, obs, false}
 	}

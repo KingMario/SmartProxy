@@ -165,7 +165,11 @@ func (p *ProxyServer) compete(ctx context.Context, k qualityKey, names []string,
 }
 
 func (p *ProxyServer) dialHybrid(entry, host, target string, route outboundRoute, trace *dialTrace, start time.Time) (net.Conn, error) {
-	ctx, stop := context.WithTimeout(context.Background(), 15*time.Second)
+	parent := context.Background()
+	if trace.epoch != nil && trace.epoch.lifetime != nil {
+		parent = trace.epoch.lifetime
+	}
+	ctx, stop := context.WithDeadline(parent, start.Add(15*time.Second))
 	defer stop()
 	e := trace.epoch
 	_, port, err := net.SplitHostPort(target)
@@ -184,7 +188,7 @@ func (p *ProxyServer) dialHybrid(entry, host, target string, route outboundRoute
 		return nil, err
 	}
 	if len(ips) > 0 {
-		return dialAddresses(ctx, target, port, ips, "System", true, trace, interfaceInfo{})
+		return dialAddresses(ctx, target, port, ips, "System", true, trace, interfaceInfo{}, nil)
 	}
 	if route.upstream != "" {
 		conn, err := p.dialViaProxy(route.upstream, target, trace)

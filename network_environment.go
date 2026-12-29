@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -44,10 +45,44 @@ func (h *routeHistory) invalidate() {
 		return
 	}
 	// Use a distinct invalid epoch even during a second, overlapping change.
-	h.current.Store(&networkEpoch{})
+	previous := h.current.Swap(&networkEpoch{})
+	previous.retire()
 	select {
 	case h.changes <- struct{}{}:
 	default:
+	}
+}
+
+func (e *networkEpoch) retire() {
+	if e != nil && e.cancel != nil {
+		e.cancel()
+	}
+}
+
+// During the notification debounce do not silently select the system route.
+func (h *routeHistory) readyEpoch(deadline time.Time) *networkEpoch {
+	if h == nil {
+		return nil
+	}
+	e := h.current.Load()
+	if e == nil || e.id != "" {
+		return e
+	}
+	until := min(1200*time.Millisecond, time.Until(deadline))
+	timer := time.NewTimer(until)
+	defer timer.Stop()
+	poll := time.NewTicker(25 * time.Millisecond)
+	defer poll.Stop()
+	for {
+		select {
+		case <-timer.C:
+			return h.epoch()
+		case <-poll.C:
+			e = h.current.Load()
+			if e == nil || e.id != "" {
+				return e
+			}
+		}
 	}
 }
 
@@ -56,7 +91,9 @@ func (p *ProxyServer) refreshEnvironment() {
 	before := h.current.Load()
 	parts, profiles, err := networkAttributes()
 	if err != nil || len(parts) == 0 {
-		h.current.CompareAndSwap(before, nil)
+		if h.current.CompareAndSwap(before, nil) {
+			before.retire()
+		}
 		return
 	}
 	hardware, best := hardwareExits()
@@ -86,8 +123,12 @@ func (p *ProxyServer) refreshEnvironment() {
 	if p.zeroConfig && physical != "" {
 		next.portal = &portalState{state: portalChecking}
 	}
+	next.lifetime, next.cancel = context.WithCancel(context.Background())
 	if h.current.CompareAndSwap(before, next) {
+		before.retire()
 		p.requestPortalCheck()
+	} else {
+		next.retire()
 	}
 }
 
@@ -123,7 +164,7 @@ func (p *ProxyServer) startRouteHistory(path string) func() {
 					log.Printf("Route history: %v", err)
 				}
 			case <-stop:
-				h.current.Store(nil)
+				h.current.Swap(nil).retire()
 				if err := h.flush(time.Now()); err != nil {
 					log.Printf("Route history: %v", err)
 				}

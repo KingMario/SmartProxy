@@ -68,11 +68,9 @@ func (p *ProxyServer) dialBound(host, target string, trace *dialTrace, cfg Confi
 	}
 	if label != "Captive portal" && !slices.ContainsFunc(ips, internalIP) {
 		dialer := newInterfaceDialer(info, 15*time.Second)
-		done := trace.startTCP()
-		conn, err := raceAddresses(ctx, ips, func(c context.Context, ip string) (net.Conn, error) {
+		conn, err := trace.racePublic(ctx, target, ips, nil, func(c context.Context, ip string) (net.Conn, error) {
 			return dialer.DialContext(c, "tcp4", net.JoinHostPort(ip, port))
 		})
-		done()
 		if err != nil {
 			return nil, fmt.Errorf("%s connect %s on %q: %w", label, target, iface, err)
 		}

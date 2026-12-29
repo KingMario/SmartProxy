@@ -24,6 +24,8 @@ type tlsRecord struct {
 }
 
 type tlsObserver struct {
+	helloAt                            time.Time
+	slowHello                          func()
 	done                               atomic.Bool
 	mu                                 sync.Mutex
 	client, server                     tlsRecord
@@ -93,6 +95,11 @@ func (o *tlsObserver) feed(client bool, p []byte, end bool) {
 	// Only a remote close after a complete ClientHello and before any
 	// server reply is negative evidence. A client cancellation is ambiguous.
 	if end {
+		// Long client waits without even a ServerHello are a weak IP hint,
+		// never a confirmed TLS failure in the route statistics.
+		if client && o.hello && !o.reply && o.slowHello != nil && time.Since(o.helloAt) >= 4*time.Second {
+			o.slowHello()
+		}
 		if !client && o.hello && !o.reply && o.server.n == 0 {
 			o.finish(tlsFailed)
 		} else {
@@ -116,6 +123,7 @@ func (o *tlsObserver) record(client bool, r *tlsRecord) int32 {
 			return tlsIgnored
 		}
 		o.hello = true
+		o.helloAt = time.Now()
 		return tlsUnknown
 	}
 	if kind == 21 {

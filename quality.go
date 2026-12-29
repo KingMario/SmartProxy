@@ -31,6 +31,7 @@ type dialTrace struct {
 	fallback      *fallbackState
 	systemDNSErr  error
 	systemChecked bool
+	systemAnswers []string // immutable, shared only within this dial
 	shortAttempt  bool
 	epoch         *networkEpoch
 	route         string
@@ -62,6 +63,7 @@ type transferMeter struct {
 	pendingHTTP          func()
 	tlsResult            atomic.Int32
 	reportTLS            func(int32)
+	slowHello            func()
 	uploaded, downloaded atomic.Int64
 	started              time.Time
 	result               atomic.Pointer[transferTotals]
@@ -139,9 +141,23 @@ func (q *qualityLog) record(start time.Time, key qualityKey, d dialTrace, conn n
 	if s.meter != nil {
 		m := s.meter
 		epoch, fallback := d.epoch, d.fallback
+		var health *addressHealth
+		var address addressKey
+		if a, ok := conn.RemoteAddr().(*net.TCPAddr); ok && epoch != nil && key.Route != "Upstream" && publicVPNAddress(a.AddrPort().Addr()) && !epoch.paths.specific(a.IP.String()) {
+			health = epoch.health(key.Route)
+			address = addressKey{key.Target, key.Route, a.IP.String()}
+			if health != nil {
+				m.slowHello = func() {
+					if !epoch.quarantine(key.Route) {
+						health.tls(address, tlsFailed, time.Now())
+					}
+				}
+			}
+		}
 		m.reportTLS = func(result int32) {
 			m.tlsResult.Store(result)
 			if epoch != nil && !epoch.quarantine(key.Route) {
+				health.tls(address, result, time.Now())
 				if fallback != nil {
 					epoch.choices.fallbackTLS(fallback, result, time.Now())
 				}

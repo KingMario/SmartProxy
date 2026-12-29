@@ -21,6 +21,7 @@ type exitChoice struct {
 }
 
 type exitCache struct {
+	health    addressHealth
 	mu        sync.Mutex
 	entries   map[qualityKey]*exitChoice
 	fallbacks map[string]*fallbackState

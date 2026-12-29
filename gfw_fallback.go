@@ -173,7 +173,7 @@ func (p *ProxyServer) dialGFWSystem(ctx context.Context, host, target, port stri
 				ips = internal
 				attempt = ctx
 			}
-			conn, err = dialAddresses(attempt, target, port, ips, "System", true, tr, interfaceInfo{})
+			conn, err = dialAddresses(attempt, target, port, ips, "System", true, tr, interfaceInfo{}, nil)
 			if err == nil {
 				if err = p.rejectLoop(conn); err != nil {
 					conn = nil

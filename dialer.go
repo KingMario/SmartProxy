@@ -163,6 +163,13 @@ func (p *ProxyServer) dialResolved(ctx context.Context, targetAddr string, route
 		ips, err = p.dnsResolver().lookup(ctx, host, route, info)
 	}
 	doneDNS()
+	more := p.secondOpinion(host, route, trace, info, ips)
+	if err != nil && more != nil && ctx.Err() == nil {
+		if extra := more(ctx); len(extra) > 0 {
+			ips, err = extra, nil
+		}
+		more = nil
+	}
 	if err != nil {
 		if ctx.Err() == nil {
 			p.addLog(fmt.Sprintf("[DNS] %s via interface %s: %v", host, route.iface, err))
@@ -172,18 +179,20 @@ func (p *ProxyServer) dialResolved(ctx context.Context, targetAddr string, route
 	if verbose {
 		p.addLog(fmt.Sprintf("[DNS] %s -> %s (Interface %s)", host, strings.Join(ips, ", "), route.iface))
 	}
-	return dialAddresses(ctx, targetAddr, port, ips, route.iface, p.zeroConfig, trace, info)
+	return dialAddresses(ctx, targetAddr, port, ips, route.iface, p.zeroConfig, trace, info, more)
 }
 
-func dialAddresses(ctx context.Context, targetAddr, port string, ips []string, iface string, protected bool, trace *dialTrace, info interfaceInfo) (net.Conn, error) {
+func dialAddresses(ctx context.Context, targetAddr, port string, ips []string, iface string, protected bool, trace *dialTrace, info interfaceInfo, more moreAddresses) (net.Conn, error) {
 	system := func(ip string) bool {
 		return usesSystemRoute(ip) || (protected && (internalIP(ip) || (trace.epoch != nil && trace.epoch.paths.specific(ip))))
 	}
 	trace.route = iface
 	// Keep system/private routes out of interface competitions.
-	if info.index > 0 && !slices.ContainsFunc(ips, system) {
-		defer trace.startTCP()()
-		conn, err := raceAddresses(ctx, ips, func(c context.Context, ip string) (net.Conn, error) {
+	if (info.index > 0 || (protected && trace.epoch != nil)) && !slices.ContainsFunc(ips, system) {
+		if trace.route == "" {
+			trace.route = "System"
+		}
+		conn, err := trace.racePublic(ctx, targetAddr, ips, more, func(c context.Context, ip string) (net.Conn, error) {
 			return dialResolvedIP(c, ip, port, info)
 		})
 		if err != nil {

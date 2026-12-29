@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -23,6 +24,8 @@ const (
 )
 
 type networkEpoch struct {
+	lifetime     context.Context
+	cancel       context.CancelFunc
 	choices      *exitCache
 	hardware     []string
 	privateNames *privateDNSNames

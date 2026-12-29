@@ -63,6 +63,7 @@ func (r *routedDNSResolver) checkPrivate(ctx context.Context, host string, trace
 				e.privateNames.known(host, true)
 				return ips, nil
 			}
+			trace.systemAnswers = resolved
 		} else {
 			trace.systemDNSErr = err
 		}

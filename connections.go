@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"net"
 	"net/http"
 	"net/netip"
@@ -33,7 +34,7 @@ func tcpPair(local, remote net.Addr) (socketPair, bool) {
 func (p *ProxyServer) proxyDial(client net.Conn, entry string) httpProxyDial {
 	return func(host, target string) (net.Conn, *transferMeter, error) {
 		start := time.Now()
-		trace := dialTrace{epoch: p.quality.history.epoch()}
+		var trace dialTrace
 		var remote net.Conn
 		var err error
 		rule := "Fixed"
@@ -41,38 +42,61 @@ func (p *ProxyServer) proxyDial(client net.Conn, entry string) httpProxyDial {
 		if p.proxyPorts().self(target) {
 			return nil, nil, errProxyLoop
 		}
-		if trace.epoch.protects(host) && !localHost(host) {
-			rule = "Captive portal"
-			remote, err = p.dialBound(host, target, &trace, Config{HTTPProxyIface: trace.epoch.physical}, rule)
-		} else if usesSystemRoute(host) {
-			// Literal RFC 1918 destinations need no interface enumeration,
-			// DNS or candidate selection. Keep both loop checks and the
-			// shared quality/session accounting around the dial.
-			rule = "Private IP · system"
-			remote, err = dialPrivateIPv4(target, &trace)
-		} else if entry == "Fixed HTTP" {
-			remote, err = p.dialDirectHTTP(host, target, &trace)
-		} else {
-			var route outboundRoute
-			if p.zeroConfig {
-				route = p.routeWithRules(host, trace.epoch)
-			} else {
-				route = p.selectRoute(host)
-			}
-			rule = route.rule
-			if route.upstream != "" {
-				rule += " via upstream"
-			}
-			if route.exits != nil || route.fallback {
-				remote, err = p.dialHybrid(entry, host, target, route, &trace, start)
-				if route.upstream != "" && trace.route != "Upstream" {
-					rule = route.rule
+		deadline := start.Add(15 * time.Second)
+		for attempt := 0; ; attempt++ {
+			trace = dialTrace{epoch: p.quality.history.epoch()}
+			if p.zeroConfig && !usesSystemRoute(host) && trace.epoch == nil {
+				trace.epoch = p.quality.history.readyEpoch(deadline)
+				if attempt > 0 && trace.epoch == nil {
+					return nil, nil, errors.New("network unavailable after exit change")
 				}
-				automatic = true
-			} else if route.alternative == "" {
-				remote, err = p.dialRoute(host, target, route, &trace)
+			}
+			rule, automatic = "Fixed", false
+			if trace.epoch.protects(host) && !localHost(host) {
+				rule = "Captive portal"
+				remote, err = p.dialBound(host, target, &trace, Config{HTTPProxyIface: trace.epoch.physical}, rule)
+			} else if usesSystemRoute(host) {
+				// Literal RFC 1918 destinations need no interface enumeration,
+				// DNS or candidate selection. Keep both loop checks and the
+				// shared quality/session accounting around the dial.
+				rule = "Private IP · system"
+				remote, err = dialPrivateIPv4(target, &trace)
+			} else if entry == "Fixed HTTP" {
+				remote, err = p.dialDirectHTTP(host, target, &trace)
 			} else {
-				remote, err, automatic = p.adaptiveDial(entry, host, target, route, &trace, &start, p.dialRoute)
+				var route outboundRoute
+				if p.zeroConfig {
+					route = p.routeWithRules(host, trace.epoch)
+				} else {
+					route = p.selectRoute(host)
+				}
+				rule = route.rule
+				if route.upstream != "" {
+					rule += " via upstream"
+				}
+				if route.exits != nil || route.fallback {
+					remote, err = p.dialHybrid(entry, host, target, route, &trace, start)
+					if route.upstream != "" && trace.route != "Upstream" {
+						rule = route.rule
+					}
+					automatic = true
+				} else if route.alternative == "" {
+					remote, err = p.dialRoute(host, target, route, &trace)
+				} else {
+					remote, err, automatic = p.adaptiveDial(entry, host, target, route, &trace, &start, p.dialRoute)
+				}
+			}
+			// Never replay application data. Only retry a stale selection before
+			// handing the connected socket to HTTP or SOCKS.
+			if !automatic || !p.zeroConfig || errors.Is(err, errProxyLoop) || p.quality.history.epoch() == trace.epoch {
+				break
+			}
+			if remote != nil {
+				remote.Close()
+				remote = nil
+			}
+			if attempt >= 1 || time.Now().After(deadline) {
+				return nil, nil, errors.New("network changed during exit selection")
 			}
 		}
 		if err == nil {
