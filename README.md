@@ -21,7 +21,7 @@
 
 ### Automatic system proxy (desktop)
 
-In **General**, select **Manage system proxy automatically** to use `127.0.0.1:17890` immediately and after the HTTP listener starts on future launches. The checkbox controls management. The status underneath shows whether the proxy already points here, even if configured manually. No Save is required. The service console does not manage the logged-in user's proxy.
+In **General**, select **Manage system proxy automatically** to use `127.0.0.1:17890` immediately and after the HTTP listener starts on future launches. The checkbox controls management. The status underneath shows whether the proxy already points here, even if configured manually. No Save is required.
 
 Windows uses the current user's WinINet settings. WinHTTP stays unchanged. macOS sets HTTP and HTTPS on the first active physical service in service order. Authenticated services are left alone. The status reports the effective global HTTP and HTTPS endpoints.
 
@@ -30,6 +30,8 @@ On macOS 13 or newer, install the complete app in `/Applications`. Enabling auto
 The desktop runs as the logged-in user. The privileged service accepts a session from the matching SmartProxyVPN client for the console user. It manages runtime HTTP and HTTPS settings on the primary utun service, including reconnects. Existing bypass lists, other active VPN proxies, PAC, DNS, routes and VPN connections are left alone. SmartProxy uses system routing for private IP addresses. Switching away from a tunnel, disabling management or exiting releases the runtime settings. Background registration remains available for the next session. Disable the background item in System Settings before uninstalling the app.
 
 The macOS build uses Swift and Go. Run `swiftc -D TEST macos/main.swift macos/VPNProxyTests.swift -o "$TMPDIR/SmartProxyVPNTests" && "$TMPDIR/SmartProxyVPNTests"` to exercise the helper with an in-memory network store.
+
+In [service mode](installer/SERVICE.md), the signed-in operator's tray applies this preference after verifying the service on port 17890. It releases the settings on service shutdown or loss of contact and reapplies them on recovery. SmartProxy preserves your proxy exceptions. Private IPv4 requests sent to SmartProxy follow system routes.
 
 Turning management off or quitting from the tray restores the previous settings for endpoints still under SmartProxy's control. If an existing manual proxy already pointed to this listener, SmartProxy disables it on release. On macOS a previously empty disabled proxy may retain an inactive address. The preference and recovery information live next to the desktop configuration in `config.json.system-proxy.json`. Forced termination may leave the proxy pointing to the stopped application. Relaunch SmartProxy and quit normally to restore it.
 

@@ -11,6 +11,7 @@ import (
 
 type ProxyServer struct {
 	proxyControl        *proxyControl
+	trayBridge          *trayBridge
 	configMu            sync.Mutex
 	serviceMode         bool
 	portalWake          chan struct{}

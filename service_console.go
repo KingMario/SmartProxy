@@ -25,7 +25,9 @@ func (e consoleEndpoint) host() string { return fmt.Sprintf("127.0.0.1:%d", e.Po
 func (e consoleEndpoint) base() string { return "http://" + e.host() }
 
 func serviceConsole(path string, port int, mux *http.ServeMux) (http.Handler, error) {
-	e := consoleEndpoint{port, rand.Text()}
+	return publishConsole(path, consoleEndpoint{port, rand.Text()}, mux)
+}
+func publishConsole(path string, e consoleEndpoint, mux *http.ServeMux) (http.Handler, error) {
 	b, _ := json.Marshal(e)
 	// Parent directory ACL grants the designated operator read access.
 	if err := os.WriteFile(path, b, 0640); err != nil {

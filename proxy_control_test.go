@@ -119,6 +119,8 @@ func TestProxyNetworkServiceAndRollback(t *testing.T) {
 		switch args[0] {
 		case "-listnetworkserviceorder":
 			return "(*) Disabled\n(Hardware Port: USB, Device: en4)\n(1) Tunnel\n(Hardware Port: Tunnel, Device: utun1)\n(2) Office Wi-Fi\n(Hardware Port: Wi-Fi, Device: en0)", nil
+		case "-getproxybypassdomains":
+			return "There aren't any bypass domains set on Office Wi-Fi.", nil
 		case "-getwebproxy":
 			return actual, nil
 		case "-getsecurewebproxy":

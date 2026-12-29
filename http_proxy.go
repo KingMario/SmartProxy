@@ -171,6 +171,10 @@ func (p *ProxyServer) httpTransport(peer *httpPeer, dial httpProxyDial) http.Tra
 }
 
 func (p *ProxyServer) handleProxyRequest(w http.ResponseWriter, r *http.Request, peer *httpPeer, entry string, quiet *log.Logger) {
+	if p.trayBridge != nil && r.RequestURI == trayPath && r.Host == trayHost {
+		p.trayBridge.heartbeat(w, r)
+		return
+	}
 	u := url.URL{Host: r.Host}
 	host := u.Hostname()
 	if host == "" || r.URL.User != nil || r.ProtoMajor != 1 {

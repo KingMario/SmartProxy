@@ -30,6 +30,7 @@ type webProxy struct {
 type proxySettings struct {
 	HTTP, HTTPS webProxy
 	Flags       uint32
+	Bypass      string
 }
 
 type proxyPlatform struct {
@@ -39,6 +40,7 @@ type proxyPlatform struct {
 	local     proxySettings
 	watch     func() func()
 	effective func(*proxyView)
+	bypassSep string
 }
 
 // A separate user-only file survives forced upgrades. The previous endpoints
@@ -47,6 +49,7 @@ type proxyLease struct {
 	Enabled  bool
 	Scope    string
 	Previous *proxySettings
+	Added    []string `json:",omitempty"` // Only present in older recovery files.
 }
 
 type proxyControl struct {
@@ -83,10 +86,14 @@ func (m *proxyControl) store(next proxyLease) error {
 }
 
 func (m *proxyControl) syncWatch() {
+	m.setWatch(m.lease.Enabled && !m.closing)
+}
+
+func (m *proxyControl) setWatch(active bool) {
 	if m.osProxy.watch == nil {
 		return
 	}
-	if m.lease.Enabled && !m.closing {
+	if active {
 		if m.stopWatch == nil {
 			m.stopWatch = m.osProxy.watch()
 		}
@@ -96,8 +103,7 @@ func (m *proxyControl) syncWatch() {
 	}
 }
 
-func (m *proxyControl) start() error {
-	defer m.syncWatch()
+func (m *proxyControl) loadPreference() error {
 	data, err := os.ReadFile(m.path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -107,6 +113,14 @@ func (m *proxyControl) start() error {
 		return errProxySave
 	}
 	m.lease = saved
+	return nil
+}
+
+func (m *proxyControl) start() error {
+	defer m.syncWatch()
+	if err := m.loadPreference(); err != nil {
+		return err
+	}
 	if !m.lease.Enabled {
 		return nil
 	}
@@ -115,14 +129,14 @@ func (m *proxyControl) start() error {
 		if err != nil {
 			return err
 		}
-		if current == m.osProxy.local {
-			return nil
+		if m.owns(current) {
+			return m.releaseLegacyBypass(current)
 		}
 		if current != *m.lease.Previous {
 			return m.restore(false)
 		}
 	}
-	err = m.enable()
+	err := m.enable()
 	if errors.Is(err, errNoProxyService) {
 		time.AfterFunc(10*time.Second, m.retryOffline)
 	}
@@ -157,6 +171,29 @@ func (m *proxyControl) previous(before proxySettings) proxySettings {
 	return before
 }
 
+func (m *proxyControl) owns(settings proxySettings) bool {
+	settings.Bypass = ""
+	return settings == m.osProxy.local
+}
+
+// Retire an older managed list once. Never reapply an exception that the
+// user removed, even when recovering after an unclean shutdown.
+func (m *proxyControl) releaseLegacyBypass(current proxySettings) error {
+	lease := m.lease
+	if len(lease.Added) == 0 {
+		return nil
+	}
+	next := current
+	next.Bypass = lease.unmanagedBypass(current.Bypass, m.osProxy.bypassSep)
+	if next != current {
+		if err := m.osProxy.write(lease.Scope, current, next); err != nil {
+			return err
+		}
+	}
+	lease.Added = nil
+	return m.store(lease)
+}
+
 func (m *proxyControl) enable() error {
 	scope, err := m.osProxy.scope()
 	if err != nil {
@@ -170,13 +207,15 @@ func (m *proxyControl) enable() error {
 		return errors.New("Authenticated proxies cannot be managed here.")
 	}
 	previous := m.previous(before)
-	if err = m.store(proxyLease{true, scope, &previous}); err != nil {
+	target := m.osProxy.local
+	target.Bypass = before.Bypass
+	if err = m.store(proxyLease{Enabled: true, Scope: scope, Previous: &previous}); err != nil {
 		return err
 	}
-	if before == m.osProxy.local {
+	if before == target {
 		return nil
 	}
-	if err = m.osProxy.write(scope, before, m.osProxy.local); err != nil {
+	if err = m.osProxy.write(scope, before, target); err != nil {
 		// Keep recovery information if the OS only applied part of a change.
 		if actual, readErr := m.osProxy.read(scope); readErr == nil && actual == before {
 			if saveErr := m.store(proxyLease{}); saveErr != nil {
@@ -198,6 +237,7 @@ func (m *proxyControl) restore(onQuit bool) error {
 		// A user can change one protocol without changing the other.
 		// Only restore endpoints that are still pointing to this listener.
 		next := current
+		next.Bypass = lease.unmanagedBypass(current.Bypass, m.osProxy.bypassSep)
 		if current.HTTP == m.osProxy.local.HTTP {
 			next.HTTP = lease.Previous.HTTP
 			if current.Flags == m.osProxy.local.Flags {
@@ -214,7 +254,7 @@ func (m *proxyControl) restore(onQuit bool) error {
 				return err
 			}
 		}
-		if current != m.osProxy.local {
+		if !m.owns(current) {
 			if err = m.store(proxyLease{}); err != nil {
 				return err
 			}
@@ -259,6 +299,34 @@ func (m *proxyControl) view() proxyView {
 }
 
 func (m *proxyControl) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	proxyControlRequest(w, r, func(enabled *bool) (proxyView, error) {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		if m.closing {
+			return proxyView{}, errors.New("SmartProxy is quitting")
+		}
+		return m.update(enabled), nil
+	})
+}
+
+func (m *proxyControl) update(enabled *bool) proxyView {
+	var err error
+	if enabled != nil && *enabled != m.lease.Enabled {
+		if *enabled {
+			err = m.enable()
+		} else {
+			err = m.restore(false)
+		}
+	}
+	m.syncWatch()
+	v := m.view()
+	if err != nil {
+		v.Error = err.Error()
+	}
+	return v
+}
+
+func proxyControlRequest(w http.ResponseWriter, r *http.Request, apply func(*bool) (proxyView, error)) {
 	if !allowObservation(w, r) {
 		return
 	}
@@ -279,24 +347,10 @@ func (m *proxyControl) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.closing {
-		http.Error(w, "SmartProxy is quitting", 503)
-		return
-	}
-	var err error
-	if update.Enabled != nil && *update.Enabled != m.lease.Enabled {
-		if *update.Enabled {
-			err = m.enable()
-		} else {
-			err = m.restore(false)
-		}
-	}
-	m.syncWatch()
-	v := m.view()
+	v, err := apply(update.Enabled)
 	if err != nil {
-		v.Error = err.Error()
+		http.Error(w, err.Error(), 503)
+		return
 	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(v)

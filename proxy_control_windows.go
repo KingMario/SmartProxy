@@ -28,7 +28,7 @@ type connectionOptions struct {
 	options       *connectionOption
 }
 
-func winProxySettings(next *proxySettings) (proxySettings, error) {
+func winProxySettings(next *proxySettings, writeBypass bool) (proxySettings, error) {
 	// Never write the machine-wide profile.
 	if policy, err := registry.OpenKey(registry.LOCAL_MACHINE, `Software\Policies\Microsoft\Windows\CurrentVersion\Internet Settings`, registry.QUERY_VALUE); err == nil {
 		defer policy.Close()
@@ -36,8 +36,8 @@ func winProxySettings(next *proxySettings) (proxySettings, error) {
 			return proxySettings{}, errProxyRead
 		}
 	}
-	opts := [2]connectionOption{{code: 10}, {code: 2}} // FLAGS_UI, PROXY_SERVER
-	list := connectionOptions{count: 2, options: &opts[0]}
+	opts := [3]connectionOption{{code: 10}, {code: 2}, {code: 3}} // FLAGS_UI, PROXY_SERVER, PROXY_BYPASS
+	list := connectionOptions{count: uint32(len(opts)), options: &opts[0]}
 	list.size = uint32(unsafe.Sizeof(list))
 	const perConnection = 75
 	if next == nil {
@@ -47,21 +47,38 @@ func winProxySettings(next *proxySettings) (proxySettings, error) {
 		if server != nil {
 			defer freeInternetString.Call(uintptr(unsafe.Pointer(server)))
 		}
+		bypass := *(**uint16)(unsafe.Pointer(&opts[2].value))
+		if bypass != nil {
+			defer freeInternetString.Call(uintptr(unsafe.Pointer(bypass)))
+		}
 		if ok == 0 {
 			return proxySettings{}, errProxyRead
 		}
 		flags := uint32(opts[0].value[0])
-		return proxySettings{Flags: flags, HTTP: webProxy{Enabled: flags&2 != 0, Server: windows.UTF16PtrToString(server)}}, nil
+		return proxySettings{Bypass: windows.UTF16PtrToString(bypass), Flags: flags, HTTP: webProxy{Enabled: flags&2 != 0, Server: windows.UTF16PtrToString(server)}}, nil
 	}
 	server, err := windows.UTF16PtrFromString(next.HTTP.Server)
 	if err != nil {
 		return proxySettings{}, errProxyWrite
+	}
+	// Update only the endpoint and flags. Include PROXY_BYPASS solely
+	// when retiring an unchanged legacy list.
+	list.count = 2
+	var bypass *uint16
+	if writeBypass {
+		bypass, err = windows.UTF16PtrFromString(next.Bypass)
+		if err != nil {
+			return proxySettings{}, errProxyWrite
+		}
+		opts[2].value[0] = uintptr(unsafe.Pointer(bypass))
+		list.count = 3
 	}
 	opts[0].code = 1 // FLAGS is required when setting the user's options.
 	opts[0].value[0] = uintptr(next.Flags)
 	opts[1].value[0] = uintptr(unsafe.Pointer(server))
 	ok, _, _ := setInternet.Call(0, perConnection, uintptr(unsafe.Pointer(&list)), uintptr(list.size))
 	runtime.KeepAlive(server)
+	runtime.KeepAlive(bypass)
 	if ok == 0 {
 		return proxySettings{}, errProxyWrite
 	}
@@ -71,22 +88,27 @@ func winProxySettings(next *proxySettings) (proxySettings, error) {
 }
 
 func desktopProxyPlatform() proxyPlatform {
-	return proxyPlatform{
+	return proxyPlatform{bypassSep: ";",
 		scope: func() (string, error) { return "Windows · current user", nil },
 		local: proxySettings{Flags: 3, HTTP: webProxy{Enabled: true, Server: fmt.Sprintf("%s:%d", localProxyHost, httpProxyPortConst)}},
-		read:  func(string) (proxySettings, error) { return winProxySettings(nil) },
+		read:  func(string) (proxySettings, error) { return winProxySettings(nil, false) },
 		write: func(_ string, from, to proxySettings) error {
-			current, err := winProxySettings(nil)
+			current, err := winProxySettings(nil, false)
 			if err != nil {
 				return err
 			}
 			if current != from {
 				return errProxyChanged
 			}
-			if _, err = winProxySettings(&to); err != nil {
+			writeBypass := from.Bypass != to.Bypass
+			if _, err = winProxySettings(&to, writeBypass); err != nil {
 				return err
 			}
-			if actual, err := winProxySettings(nil); err != nil || actual != to {
+			actual, err := winProxySettings(nil, false)
+			if !writeBypass {
+				actual.Bypass = to.Bypass
+			}
+			if err != nil || actual != to {
 				return errProxyWrite
 			}
 			return nil

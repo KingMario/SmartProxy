@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"log"
 	"net"
@@ -34,7 +35,7 @@ func serveProxy(ctx context.Context, dir string, ready func()) error {
 }
 
 func runHeadless(ctx context.Context, dir string, ready func()) error {
-	p := &ProxyServer{serviceMode: true, zeroConfig: true, portalWake: make(chan struct{}, 1), configPath: filepath.Join(dir, "config.json"), Config: Config{Port: 1080, AutoStart: true}}
+	p := &ProxyServer{trayBridge: newTrayBridge(rand.Text()), serviceMode: true, zeroConfig: true, portalWake: make(chan struct{}, 1), configPath: filepath.Join(dir, "config.json"), Config: Config{Port: 1080, AutoStart: true}}
 	if err := p.loadConfig(); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
@@ -69,7 +70,7 @@ func runHeadless(ctx context.Context, dir string, ready func()) error {
 	mux := http.NewServeMux()
 	registerAPI(mux, p)
 	path := filepath.Join(dir, endpointName)
-	handler, err := serviceConsole(path, ln.Addr().(*net.TCPAddr).Port, mux)
+	handler, err := publishConsole(path, consoleEndpoint{ln.Addr().(*net.TCPAddr).Port, p.trayBridge.key}, mux)
 	if err != nil {
 		return err
 	}
@@ -82,6 +83,8 @@ func runHeadless(ctx context.Context, dir string, ready func()) error {
 	case err := <-done:
 		return err
 	case <-ctx.Done():
+		p.trayBridge.stopping.Store(true)
+		_ = os.Remove(path)
 		shutdown, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
 		if err := server.Shutdown(shutdown); err != nil {

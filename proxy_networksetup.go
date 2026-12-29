@@ -62,7 +62,44 @@ func (run networkSetup) read(name string) (proxySettings, error) {
 		return proxySettings{}, err
 	}
 	https, err := run.readWeb(name, "secureweb")
-	return proxySettings{HTTP: http, HTTPS: https}, err
+	if err != nil {
+		return proxySettings{}, err
+	}
+	bypass, err := run.readBypass(name)
+	return proxySettings{HTTP: http, HTTPS: https, Bypass: bypass}, err
+}
+
+func (run networkSetup) readBypass(name string) (string, error) {
+	raw, err := run("-getproxybypassdomains", name)
+	if err != nil {
+		return "", errProxyRead
+	}
+	raw = strings.TrimRight(strings.ReplaceAll(raw, "\r\n", "\n"), "\n")
+	if raw == "There aren't any bypass domains set on "+name+"." {
+		return "", nil
+	}
+	for _, line := range strings.Split(raw, "\n") {
+		if strings.ContainsAny(line, " \t\r") || strings.EqualFold(line, "Empty") || strings.HasPrefix(line, "-") {
+			return "", errProxyRead
+		}
+	}
+	return raw, nil
+}
+
+func (run networkSetup) setBypass(name, value string) error {
+	args := []string{"-setproxybypassdomains", name}
+	if value == "" {
+		args = append(args, "Empty")
+	} else {
+		args = append(args, strings.Split(value, "\n")...)
+	}
+	if _, err := run(args...); err != nil {
+		return errProxyWrite
+	}
+	if got, err := run.readBypass(name); err != nil || got != value {
+		return errProxyWrite
+	}
+	return nil
 }
 
 func (run networkSetup) setWeb(name, kind string, to webProxy) error {
@@ -106,6 +143,18 @@ func (run networkSetup) write(name string, from, to proxySettings) error {
 				_ = run.setWeb(name, "web", from.HTTP)
 			}
 			return fmt.Errorf("HTTPS proxy: %w", err)
+		}
+	}
+	if from.Bypass != to.Bypass {
+		if err := run.setBypass(name, to.Bypass); err != nil {
+			_ = run.setBypass(name, from.Bypass)
+			if from.HTTPS != to.HTTPS {
+				_ = run.setWeb(name, "secureweb", from.HTTPS)
+			}
+			if from.HTTP != to.HTTP {
+				_ = run.setWeb(name, "web", from.HTTP)
+			}
+			return err
 		}
 	}
 	return nil

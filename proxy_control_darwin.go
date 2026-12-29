@@ -15,5 +15,5 @@ func desktopProxyPlatform() proxyPlatform {
 	})
 	local := webProxy{true, localProxyHost, httpProxyPortConst}
 	vpn := &vpnWatcher{}
-	return proxyPlatform{watch: vpn.start, effective: vpn.status, scope: func() (string, error) { return run.physicalService(physicalExits()) }, local: proxySettings{HTTP: local, HTTPS: local}, read: run.read, write: run.write}
+	return proxyPlatform{bypassSep: "\n", watch: vpn.start, effective: vpn.status, scope: func() (string, error) { return run.physicalService(physicalExits()) }, local: proxySettings{HTTP: local, HTTPS: local}, read: run.read, write: run.write}
 }

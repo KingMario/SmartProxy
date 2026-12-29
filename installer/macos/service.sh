@@ -68,6 +68,8 @@ sudo -u "$operator" tee "$agent" >/dev/null <<EOF
 <plist version="1.0"><dict>
 <key>Label</key><string>$label.tray</string>
 <key>ProgramArguments</key><array><string>$base/tray</string><string>-tray</string><string>-state-dir</string><string>$state</string></array>
+<key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
+<key>ThrottleInterval</key><integer>10</integer>
 <key>RunAtLoad</key><true/>
 </dict></plist>
 EOF

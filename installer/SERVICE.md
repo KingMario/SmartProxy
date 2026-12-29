@@ -1,8 +1,7 @@
 # SmartProxy service preview
 
 Use a test machine. Close the standalone app first and ensure the ports are
-free. Keep a way to disable the user proxy if the service stops. Service setup
-leaves system proxy settings and VPN clients alone. The service listens on
+free. Service setup leaves VPN clients alone. The service listens on
 IPv4 loopback. HTTP 17890 starts with the service. HTTP 17891 is optional and disabled by default. The auto-start
 checkbox controls SOCKS5. All local users can use the proxy ports.
 
@@ -12,6 +11,23 @@ login ticket. Reopen it after a service restart. Quitting the tray leaves
 the proxy running. Treat console.json and the state directory as private.
 The new service has its own history. Installation copies the port, SOCKS5
 startup flag, logging preference, Hybrid options and optional interface rules.
+
+## Automatic system proxy
+
+Use **Manage system proxy automatically** in General or in the operator's tray.
+The tray shares the desktop preference and recovery file. Before login the
+service can accept explicit proxy connections. Only the logged-in operator's
+tray changes proxy settings. On Windows this affects the current user's
+WinINet settings. On macOS it affects HTTP and HTTPS on the first active
+physical network service and requires permission to edit that service.
+
+The tray checks the listener on 127.0.0.1:17890 once per second using a
+signed challenge. It releases the proxy when the service removes its endpoint,
+after two missed checks, or when you quit the tray. A healthy service can
+reclaim it while the preference is enabled. An existing manual setting pointing
+to this listener is disabled on release. Other previous settings are restored
+for endpoints still managed by SmartProxy. Existing bypass entries are preserved. Private IPv4 requests sent to SmartProxy follow system routes. If the tray itself is forcibly killed, start it again to reconcile
+settings. Until then you may need to disable the proxy manually.
 
 ## Windows
 

@@ -59,9 +59,10 @@ export default function SystemProxySwitch() {
         <span>Manage system proxy automatically</span>
       </label>
       <small id="system-proxy-info">
-        Use 127.0.0.1:17890 for HTTP and HTTPS now and on launch. Turning this
-        off or quitting restores the previous settings. A pre-existing proxy
-        pointing here will be turned off.
+        Use 127.0.0.1:17890 for HTTP and HTTPS now and on launch. Your existing
+        proxy exceptions stay unchanged. Turning this off or quitting restores
+        the previous settings. A pre-existing proxy pointing here will be turned
+        off.
       </small>
       <div role="status">
         <small>
