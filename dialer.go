@@ -62,6 +62,12 @@ func usesSystemRoute(host string) bool {
 		(ip[0] == 192 && ip[1] == 168))
 }
 
+func dialPrivateIPv4(target string, trace *dialTrace) (net.Conn, error) {
+	trace.route = "System"
+	defer trace.startTCP()()
+	return net.DialTimeout("tcp4", target, 15*time.Second)
+}
+
 func dialResolvedIP(ctx context.Context, ip, port string, info interfaceInfo) (net.Conn, error) {
 	target := net.JoinHostPort(ip, port)
 	if usesSystemRoute(ip) {
@@ -76,8 +82,7 @@ func (p *ProxyServer) dialRemote(host, targetAddr string) (net.Conn, error) {
 
 func (p *ProxyServer) dialRoute(host, targetAddr string, route outboundRoute, trace *dialTrace) (net.Conn, error) {
 	if usesSystemRoute(host) {
-		defer trace.startTCP()()
-		return net.DialTimeout("tcp4", targetAddr, 15*time.Second)
+		return dialPrivateIPv4(targetAddr, trace)
 	}
 	p.mu.RLock()
 	verbose := p.Config.VerboseLog

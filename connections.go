@@ -44,6 +44,12 @@ func (p *ProxyServer) proxyDial(client net.Conn, entry string) httpProxyDial {
 		if trace.epoch.protects(host) && !localHost(host) {
 			rule = "Captive portal"
 			remote, err = p.dialBound(host, target, &trace, Config{HTTPProxyIface: trace.epoch.physical}, rule)
+		} else if usesSystemRoute(host) {
+			// Literal RFC 1918 destinations need no interface enumeration,
+			// DNS or candidate selection. Keep both loop checks and the
+			// shared quality/session accounting around the dial.
+			rule = "Private IP · system"
+			remote, err = dialPrivateIPv4(target, &trace)
 		} else if entry == "Fixed HTTP" {
 			remote, err = p.dialDirectHTTP(host, target, &trace)
 		} else {
@@ -74,9 +80,6 @@ func (p *ProxyServer) proxyDial(client net.Conn, entry string) httpProxyDial {
 		}
 		if err == errProxyLoop || err == errFallbackPaused {
 			return nil, nil, err
-		}
-		if usesSystemRoute(host) && rule != "Captive portal" {
-			rule = "Private IP · system"
 		}
 		meter := p.quality.record(start, qualityKey{Target: target, Entry: entry, Rule: rule}, trace, remote, err)
 		if err == nil && meter != nil && trace.epoch != nil && trace.epoch.portal != nil && trace.route == trace.epoch.physical && client != nil {

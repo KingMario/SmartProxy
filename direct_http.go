@@ -13,8 +13,7 @@ import (
 // or the VPN redirect compatibility path. Internal IPs use the system route.
 func (p *ProxyServer) dialDirectHTTP(host, target string, trace *dialTrace) (net.Conn, error) {
 	if usesSystemRoute(host) {
-		defer trace.startTCP()()
-		return net.DialTimeout("tcp4", target, 15*time.Second)
+		return dialPrivateIPv4(target, trace)
 	}
 	p.mu.RLock()
 	cfg := p.Config
