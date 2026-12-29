@@ -215,6 +215,10 @@ func (p *ProxyServer) handleConnections(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	console, _ := r.Context().Value(http.LocalAddrContextKey).(net.Addr)
+	if p.serviceMode {
+		// Browser ↔ tray and tray ↔ daemon are both management traffic.
+		excludeConsole(rows, r.Header.Get("X-Tray-Console"))
+	}
 	p.traffic.sample(r.Context(), rows, console)
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(rows)

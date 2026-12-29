@@ -76,6 +76,9 @@ export type FormState = {
 };
 
 export type StatusResponse = {
+  serviceMode?: boolean;
+  serviceUnavailable?: boolean;
+  socksRunning?: boolean;
   systemProxyControl?: boolean;
   portal?: {
     state: "captive" | "online" | "unknown" | "checking" | "no-exit";

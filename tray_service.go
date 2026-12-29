@@ -39,6 +39,12 @@ func runServiceTray(dir string) {
 	agent := trayAgent{control: m}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
+	console, closeConsole, err := startTrayConsole(dir, controlService)
+	if err != nil {
+		log.Print(err)
+		return
+	}
+	defer closeConsole()
 	done := make(chan struct{})
 	systray.Run(func() {
 		setPlatformTrayIcon()
@@ -69,10 +75,10 @@ func runServiceTray(dir string) {
 				}
 				select {
 				case <-open.ClickedCh:
-					if agent.ready {
-						if url, err := consoleLogin(dir); err == nil {
-							openBrowser(url)
-						}
+					if url, err := consoleLogin(console); err == nil {
+						openBrowser(url)
+					} else {
+						log.Print(err)
 					}
 				case <-manage.ClickedCh:
 					if m.lease.Enabled {

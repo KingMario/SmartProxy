@@ -12,14 +12,14 @@ func TestConsoleAccess(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(200) })
 	mux.HandleFunc("/api/status", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) })
-	h, err := serviceConsole(filepath.Join(dir, endpointName), 12345, mux)
-	if err != nil {
+	if err := writeEndpoint(filepath.Join(dir, endpointName), consoleEndpoint{12345, "test-key"}); err != nil {
 		t.Fatal(err)
 	}
 	e, err := readConsole(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
+	h := browserConsole(e, mux)
 	call := func(path, auth, ticket, origin string, want int) string {
 		t.Helper()
 		req := httptest.NewRequest("POST", e.base()+path, nil)

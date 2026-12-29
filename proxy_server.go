@@ -100,16 +100,18 @@ func (p *ProxyServer) Start() error {
 	}
 	p.addLog("SOCKS5 Proxy started on " + addr)
 
-	go func() {
-		for {
-			conn, err := ln.Accept()
-			if err != nil {
-				return
-			}
-			go p.handleConnection(conn)
-		}
-	}()
+	go p.acceptSOCKS(ln)
 	return nil
+}
+
+func (p *ProxyServer) acceptSOCKS(ln net.Listener) {
+	for {
+		conn, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		go p.handleConnection(conn)
+	}
 }
 
 func (p *ProxyServer) IsRunning() bool {

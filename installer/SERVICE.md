@@ -2,12 +2,19 @@
 
 Use a test machine. Close the standalone app first and ensure the ports are
 free. Service setup leaves VPN clients alone. The service listens on
-IPv4 loopback. HTTP 17890 starts with the service. HTTP 17891 is optional and disabled by default. The auto-start
-checkbox controls SOCKS5. All local users can use the proxy ports.
+IPv4 loopback. HTTP 17890 starts with the service. HTTP 17891 is optional and disabled by default. In General, **Enable SOCKS5** and **SOCKS5 Port** take effect on Save.
+The existing autoStart setting is reused for this switch. A busy SOCKS5
+port does not prevent HTTP from starting. Choose another port and save again. All local users can use the proxy ports.
 
 Only the installing operator and privileged accounts should have access to
 the service data. Use **Open Configuration** in the tray to obtain a one-use
-login ticket. Reopen it after a service restart. Quitting the tray leaves
+login ticket. The tray hosts the console even when the service is stopped.
+Start, Stop and Restart control the entire system service via Windows SCM
+or macOS launchd and may prompt for administrator approval. Stop disconnects
+proxy clients but does not disable startup on the next boot. Settings and
+logs require a live service. The same browser tab reconnects automatically.
+After upgrading, start the matching tray and daemon versions together.
+Quitting the tray leaves
 the proxy running. Treat console.json and the state directory as private.
 The new service has its own history. Installation copies the port, SOCKS5
 startup flag, logging preference, Hybrid options and optional interface rules.

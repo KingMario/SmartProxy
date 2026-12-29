@@ -7,6 +7,9 @@ type AppHeaderProps = {
   onControl: (action: ControlAction) => void;
   onSave: () => void;
   running: boolean;
+  serviceMode?: boolean;
+  disabled?: boolean;
+  readOnly?: boolean;
   statusText: string;
 };
 
@@ -17,6 +20,9 @@ function AppHeader({
   onControl,
   onSave,
   running,
+  serviceMode,
+  disabled,
+  readOnly,
   statusText,
 }: AppHeaderProps) {
   return (
@@ -25,37 +31,37 @@ function AppHeader({
         <h1>🚀 Smart Proxy</h1>
         <div className="toolbar" role="group" aria-label="Proxy controls">
           <button
-            aria-label="Start"
+            aria-label={serviceMode ? "Start service" : "Start"}
             className="button button--ghost"
-            disabled={running || controlAction !== null}
+            disabled={running || disabled || controlAction !== null}
             onClick={() => {
               onControl("start");
             }}
-            title="Start"
+            title={serviceMode ? "Start service" : "Start"}
             type="button"
           >
             Start
           </button>
           <button
-            aria-label="Restart"
+            aria-label={serviceMode ? "Restart service" : "Restart"}
             className="button button--warning"
-            disabled={!running || controlAction !== null}
+            disabled={!running || disabled || controlAction !== null}
             onClick={() => {
               onControl("restart");
             }}
-            title="Restart"
+            title={serviceMode ? "Restart service" : "Restart"}
             type="button"
           >
             Restart
           </button>
           <button
-            aria-label="Stop"
+            aria-label={serviceMode ? "Stop service" : "Stop"}
             className="button button--danger"
-            disabled={!running || controlAction !== null}
+            disabled={!running || disabled || controlAction !== null}
             onClick={() => {
               onControl("stop");
             }}
-            title="Stop"
+            title={serviceMode ? "Stop service" : "Stop"}
             type="button"
           >
             Stop
@@ -63,7 +69,7 @@ function AppHeader({
           <button
             aria-label={isSaving ? "Saving" : "Save"}
             className="button button--primary"
-            disabled={isSaving}
+            disabled={isSaving || readOnly || controlAction !== null}
             onClick={onSave}
             title={isSaving ? "Saving" : "Save"}
             type="button"

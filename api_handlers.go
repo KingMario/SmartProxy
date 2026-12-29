@@ -93,10 +93,33 @@ func registerAPI(mux *http.ServeMux, p *ProxyServer) {
 				http.Error(w, errProxyLoop.Error(), http.StatusBadRequest)
 				return
 			}
+			var pending net.Listener
 			if p.zeroConfig {
 				p.mu.RLock()
 				startFixed := cfg.Hybrid.FixedHTTP && p.directHTTPListener == nil
 				p.mu.RUnlock()
+				if p.serviceMode {
+					if cfg.Port < 1 || cfg.Port > 65535 {
+						http.Error(w, "SOCKS5 port must be between 1 and 65535", 400)
+						return
+					}
+					p.mu.RLock()
+					bind := cfg.AutoStart && (!p.running || cfg.Port != p.Config.Port)
+					p.mu.RUnlock()
+					if bind {
+						ln, err := net.Listen("tcp4", p.listenAddress(cfg.Port))
+						if err != nil {
+							http.Error(w, "Cannot open SOCKS5 port", 409)
+							return
+						}
+						pending = ln
+						defer func() {
+							if pending != nil {
+								pending.Close()
+							}
+						}()
+					}
+				}
 				if startFixed {
 					if err := p.startDirectHTTPProxy(); err != nil {
 						http.Error(w, "Cannot open HTTP 17891", 409)
@@ -115,6 +138,17 @@ func registerAPI(mux *http.ServeMux, p *ProxyServer) {
 				}
 			}
 			p.mu.Lock()
+			if p.serviceMode && (pending != nil || !cfg.AutoStart) {
+				if p.listener != nil {
+					p.listener.Close()
+				}
+				p.listener = pending
+				p.running = pending != nil
+				if pending != nil {
+					go p.acceptSOCKS(pending)
+					pending = nil
+				}
+			}
 			p.Config = cfg
 			p.quality.history.invalidate()
 			p.mu.Unlock()
@@ -139,7 +173,9 @@ func registerAPI(mux *http.ServeMux, p *ProxyServer) {
 		p.mu.RLock()
 		p.logMu.Lock()
 		json.NewEncoder(w).Encode(map[string]interface{}{
-			"running":             p.running,
+			"running":             p.serviceMode || p.running,
+			"serviceMode":         p.serviceMode,
+			"socksRunning":        p.running,
 			"portal":              p.portalView(),
 			"systemProxyControl":  (p.proxyControl != nil && !p.serviceMode) || p.trayBridge != nil,
 			"connectionMonitor":   connectionMonitorSupported,
@@ -164,6 +200,9 @@ func registerAPI(mux *http.ServeMux, p *ProxyServer) {
 		w.WriteHeader(http.StatusOK)
 	})
 
+	if p.serviceMode {
+		return
+	}
 	mux.HandleFunc("/api/start", func(w http.ResponseWriter, r *http.Request) {
 		if err := p.Start(); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)

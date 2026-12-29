@@ -153,7 +153,7 @@ func TestNoServiceDiagnostics(t *testing.T) {
 	mux := http.NewServeMux()
 	registerAPI(mux, p)
 	_, pattern := mux.Handler(httptest.NewRequest("POST", "/api/diagnostics", nil))
-	if pattern != "/" || desktopManager(p) != "" {
+	if pattern != "" || desktopManager(p) != "" {
 		t.Fatal("service must not access desktop secrets")
 	}
 }

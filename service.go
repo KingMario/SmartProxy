@@ -58,7 +58,7 @@ func runHeadless(ctx context.Context, dir string, ready func()) error {
 	defer p.stopFixedHTTP()
 	if p.Config.AutoStart {
 		if err := p.Start(); err != nil {
-			return err
+			p.addLog("SOCKS5 unavailable: " + err.Error())
 		}
 	}
 	defer p.Stop()
@@ -70,8 +70,9 @@ func runHeadless(ctx context.Context, dir string, ready func()) error {
 	mux := http.NewServeMux()
 	registerAPI(mux, p)
 	path := filepath.Join(dir, endpointName)
-	handler, err := publishConsole(path, consoleEndpoint{ln.Addr().(*net.TCPAddr).Port, p.trayBridge.key}, mux)
-	if err != nil {
+	e := consoleEndpoint{ln.Addr().(*net.TCPAddr).Port, p.trayBridge.key}
+	handler := serviceAPI(e, mux)
+	if err := writeEndpoint(path, e); err != nil {
 		return err
 	}
 	defer os.Remove(path)

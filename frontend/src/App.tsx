@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 
 import "./App.scss";
 
@@ -42,6 +42,7 @@ function App() {
   const [automatic, setAutomatic] = useState<boolean | null>(false);
   const [form, setForm] = useState<FormState>(defaultFormState);
   const [interfaces, setInterfaces] = useState<NetworkInterface[]>([]);
+  const [statusKnown, setStatusKnown] = useState(false);
   const [status, setStatus] = useState<StatusResponse>(defaultStatus);
   const [savedConfigSignature, setSavedConfigSignature] = useState<
     string | null
@@ -81,9 +82,20 @@ function App() {
   const httpProxyText = status.directHttpProxyPort
     ? `0.0.0.0:${status.directHttpProxyPort}`
     : "Starting...";
-  const statusText = status.running
-    ? `● Running (0.0.0.0:${status.port || 1080})`
-    : "○ Stopped";
+  const offline = status.serviceMode && !status.running;
+  const canLoad = statusKnown && !offline;
+  const readOnly = !canLoad || isLoading || savedConfigSignature === null;
+  const statusText = status.serviceMode
+    ? controlAction
+      ? "Service operation in progress…"
+      : offline
+        ? status.serviceUnavailable
+          ? "Service unavailable"
+          : "Service stopped"
+        : `Service running · HTTP ${status.httpProxyPort} · SOCKS5 ${status.socksRunning ? status.port : "off"}`
+    : status.running
+      ? `● Running (0.0.0.0:${status.port || 1080})`
+      : "○ Stopped";
 
   useEffect(() => {
     const timeoutId =
@@ -100,7 +112,10 @@ function App() {
     };
   }, [toast]);
 
+  const preserveDraft = useEffectEvent(() => hasUnsavedChanges);
   useEffect(() => {
+    if (!canLoad || preserveDraft()) return;
+    let cancelled = false;
     const loadData = async () => {
       try {
         const [loadedInterfaces, config, systemProxy] = await Promise.all([
@@ -113,6 +128,7 @@ function App() {
           ),
         ]);
 
+        if (cancelled || preserveDraft()) return;
         setAutomatic(
           config.zeroConfig ? Boolean(config.vpnProtectionSupported) : null,
         );
@@ -123,8 +139,8 @@ function App() {
         setUseDetectedSystemProxy(
           Boolean(
             systemProxy.proxy &&
-            config.gfwProxy &&
-            config.gfwProxy === systemProxy.proxy,
+              config.gfwProxy &&
+              config.gfwProxy === systemProxy.proxy,
           ),
         );
         setSavedConfigSignature(
@@ -133,18 +149,22 @@ function App() {
           ),
         );
       } catch (error) {
+        if (cancelled) return;
         setToast({
           kind: "error",
           message:
             error instanceof Error ? error.message : "Failed to load data.",
         });
       } finally {
-        setIsLoading(false);
+        if (!cancelled) setIsLoading(false);
       }
     };
 
     void loadData();
-  }, []);
+    return () => {
+      cancelled = true;
+    };
+  }, [canLoad]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -157,6 +177,7 @@ function App() {
         });
         if (!controller.signal.aborted) {
           setStatus(normalizeStatus(nextStatus));
+          setStatusKnown(true);
         }
       } catch (error) {
         if (!controller.signal.aborted) {
@@ -213,6 +234,7 @@ function App() {
   };
 
   const handleSave = async () => {
+    if (readOnly || controlAction || isSaving) return;
     setIsSaving(true);
 
     try {
@@ -275,6 +297,13 @@ function App() {
   };
 
   const handleControl = async (action: ControlAction) => {
+    if (
+      !statusKnown ||
+      isSaving ||
+      controlAction ||
+      (offline && action !== "start")
+    )
+      return;
     setControlAction(action);
 
     try {
@@ -320,7 +349,12 @@ function App() {
       void handleSave();
     }
 
-    if ((event.metaKey || event.ctrlKey) && !event.shiftKey && key === "r") {
+    if (
+      !status.serviceMode &&
+      (event.metaKey || event.ctrlKey) &&
+      !event.shiftKey &&
+      key === "r"
+    ) {
       event.preventDefault();
       void handleControl("restart");
     }
@@ -407,6 +441,9 @@ function App() {
           onSave={() => {
             void handleSave();
           }}
+          serviceMode={status.serviceMode}
+          disabled={!statusKnown || isSaving}
+          readOnly={readOnly}
           running={status.running}
           statusText={statusText}
         />
@@ -428,221 +465,266 @@ function App() {
             </button>
           </div>
         )}
-        {portal?.state === "captive" && access}
-        <div className="app-grid">
-          <div className="settings-column">
-            <SettingsTabs
-              sections={[
-                {
-                  id: "general",
-                  label: "General",
-                  content:
-                    automatic !== null ? (
-                      <section className="panel">
-                        <h2 className="panel__header">Hybrid routing</h2>
-                        <div className="panel__body">
-                          <p>
-                            HTTP 17890 and SOCKS5 race DNS and TCP across
-                            eligible exits for public sites. The winning
-                            interface is reused for up to two minutes.
-                          </p>
-                          <p>
-                            GFWList sites prefer a VPN and fall back to the
-                            system route. The built-in list updates
-                            automatically over reachable interfaces.
-                          </p>
-                          {status.systemProxyControl && <SystemProxySwitch />}
-                          {portal?.state !== "captive" && access}
-                          {automatic && (
-                            <p>
-                              <strong>VPN Connection Protection</strong> · On
-                              <br />
-                              Private destinations and specific routes stay with
-                              the OS. Direct sockets and UDP are unchanged. See
-                              Network Quality → Route history for the exit and
-                              observed peers.
-                            </p>
-                          )}
-                          <label className="switch">
-                            <input
-                              type="checkbox"
-                              checked={form.autoStart}
-                              onChange={(e) =>
-                                setField("autoStart", e.target.checked)
-                              }
-                            />
-                            <span>Auto-start proxy on program launch</span>
-                          </label>
-                          <label className="switch">
-                            <input
-                              type="checkbox"
-                              checked={form.verboseLog}
-                              onChange={(e) =>
-                                setField("verboseLog", e.target.checked)
-                              }
-                            />
-                            <span>
-                              Verbose Logging (Show routing decisions)
-                            </span>
-                          </label>
-                          <div className="field field--compact">
-                            <label htmlFor="auto-port">SOCKS5 Port</label>
-                            <input
-                              id="auto-port"
-                              type="number"
-                              min={1}
-                              max={65535}
-                              value={form.port}
-                              onChange={(e) => setField("port", e.target.value)}
-                            />
-                          </div>
-                          <HybridSettings
-                            options={form.hybrid ?? {}}
-                            change={(value) => setField("hybrid", value)}
-                            listening={!!status.directHttpProxyPort}
-                          />
-                        </div>
-                      </section>
-                    ) : (
-                      <QuickSettingsPanel
-                        autoStart={form.autoStart}
-                        autoUpdateGFWList={form.autoUpdateGfwList}
-                        detectedSystemProxy={detectedSystemProxy}
-                        systemProxySelf={systemProxyHint.self}
-                        isRefreshingSystemProxy={isRefreshingSystemProxy}
-                        onAutoStartChange={(value) =>
-                          setField("autoStart", value)
-                        }
-                        onAutoUpdateGFWListChange={(value) =>
-                          setField("autoUpdateGfwList", value)
-                        }
-                        onRefreshSystemProxy={() => {
-                          void refreshSystemProxyState();
-                        }}
-                        onVerboseLogChange={(value) =>
-                          setField("verboseLog", value)
-                        }
-                        setUseDetectedSystemProxy={setUseDetectedSystemProxy}
-                        useDetectedSystemProxy={useDetectedSystemProxy}
-                        verboseLog={form.verboseLog}
-                      />
-                    ),
-                },
-                {
-                  id: "network",
-                  label: "Network & DNS",
-                  content: (
-                    <GeneralSettingsPanel
-                      form={form}
-                      gfwProxyActive={gfwProxyActive}
-                      interfaceOptions={interfaceOptions}
-                      isLoading={isLoading}
-                      onInterfacesLoaded={setInterfaces}
-                      setField={setField}
-                      setToast={setToast}
-                    />
-                  ),
-                },
-                {
-                  id: "http",
-                  label: "Fixed HTTP Proxy",
-                  content: (
-                    <HttpProxyPanel
-                      form={form}
-                      httpProxyText={httpProxyText}
-                      interfaceOptions={interfaceOptions}
-                      isLoading={isLoading}
-                      setField={setField}
-                    />
-                  ),
-                },
-                {
-                  id: "rules",
-                  label:
-                    automatic === null ? "Routing Rules" : "Interface Rules",
-                  content:
-                    automatic !== null ? (
-                      <InterfaceRules
-                        rules={form.interfaceRules ?? []}
-                        interfaces={interfaces}
-                        change={(v) => setField("interfaceRules", v)}
-                      />
-                    ) : (
-                      <RulesSettingsPanel
-                        form={form}
-                        isLoading={isLoading}
-                        isUpdatingGFWList={isUpdatingGFWList}
-                        onUpdateGFWList={() => {
-                          void handleGFWListUpdate();
-                        }}
-                        setField={setField}
-                      />
-                    ),
-                },
-                ...(status.connectionMonitor
-                  ? [
-                      {
-                        id: "connections",
-                        label: "Connections",
-                        activeOnly: true,
-                        content: <ConnectionsPanel />,
-                      },
-                    ]
-                  : []),
-                ...(status.qualityMonitor
-                  ? [
-                      {
-                        id: "quality",
-                        label: "Network Quality",
-                        activeOnly: true,
-                        content: <QualityPanel />,
-                      },
-                    ]
-                  : []),
-                ...(status.credentialManager && automatic !== null && !isLoading
-                  ? [
-                      {
-                        id: "diagnostics",
-                        label: "Diagnostics",
-                        content: (active: boolean) => (
-                          <Diagnostics
-                            active={active}
-                            manager={status.credentialManager!}
-                            rules={form.interfaceRules ?? []}
-                            stage={(rules) => {
-                              setField("interfaceRules", rules);
-                              window.location.hash = "rules";
-                              setToast({
-                                kind: "success",
-                                message:
-                                  "Draft updated. Review and Save to apply to new connections.",
-                              });
+        {offline ? (
+          <section className="panel">
+            <h2 className="panel__header">SmartProxy service</h2>
+            <div className="panel__body">
+              <p>
+                {status.serviceUnavailable
+                  ? "The tray cannot reach the service."
+                  : "The service is stopped."}{" "}
+                Use Start to connect. Administrator approval may be required.
+              </p>
+              <p>Settings and logs will return when the service is ready.</p>
+            </div>
+          </section>
+        ) : (
+          <>
+            {portal?.state === "captive" && access}
+            <div className="app-grid">
+              <div className="settings-column">
+                <SettingsTabs
+                  sections={[
+                    {
+                      id: "general",
+                      label: "General",
+                      content:
+                        automatic !== null ? (
+                          <section className="panel">
+                            <h2 className="panel__header">Hybrid routing</h2>
+                            <div className="panel__body">
+                              <p>
+                                HTTP 17890 and SOCKS5 race DNS and TCP across
+                                eligible exits for public sites. The winning
+                                interface is reused for up to two minutes.
+                              </p>
+                              <p>
+                                GFWList sites prefer a VPN and fall back to the
+                                system route. The built-in list updates
+                                automatically over reachable interfaces.
+                              </p>
+                              {status.systemProxyControl && (
+                                <SystemProxySwitch />
+                              )}
+                              {portal?.state !== "captive" && access}
+                              {automatic && (
+                                <p>
+                                  <strong>VPN Connection Protection</strong> ·
+                                  On
+                                  <br />
+                                  Private destinations and specific routes stay
+                                  with the OS. Direct sockets and UDP are
+                                  unchanged. See Network Quality → Route history
+                                  for the exit and observed peers.
+                                </p>
+                              )}
+                              <label className="switch">
+                                <input
+                                  type="checkbox"
+                                  checked={form.autoStart}
+                                  onChange={(e) =>
+                                    setField("autoStart", e.target.checked)
+                                  }
+                                />
+                                <span>
+                                  {status.serviceMode
+                                    ? "Enable SOCKS5"
+                                    : "Auto-start proxy on program launch"}
+                                </span>
+                              </label>
+                              <label className="switch">
+                                <input
+                                  type="checkbox"
+                                  checked={form.verboseLog}
+                                  onChange={(e) =>
+                                    setField("verboseLog", e.target.checked)
+                                  }
+                                />
+                                <span>
+                                  Verbose Logging (Show routing decisions)
+                                </span>
+                              </label>
+                              <div className="field field--compact">
+                                <label htmlFor="auto-port">SOCKS5 Port</label>
+                                <input
+                                  id="auto-port"
+                                  disabled={
+                                    isLoading ||
+                                    (status.serviceMode && !form.autoStart)
+                                  }
+                                  type="number"
+                                  min={1}
+                                  max={65535}
+                                  value={form.port}
+                                  onChange={(e) =>
+                                    setField("port", e.target.value)
+                                  }
+                                />
+                              </div>
+                              {status.serviceMode && (
+                                <p>
+                                  Save to apply SOCKS5 changes without
+                                  restarting HTTP.{" "}
+                                  {status.socksRunning
+                                    ? `Listening on 127.0.0.1:${status.port}.`
+                                    : "Not listening."}
+                                </p>
+                              )}
+                              <HybridSettings
+                                options={form.hybrid ?? {}}
+                                change={(value) => setField("hybrid", value)}
+                                listening={!!status.directHttpProxyPort}
+                              />
+                            </div>
+                          </section>
+                        ) : (
+                          <QuickSettingsPanel
+                            autoStart={form.autoStart}
+                            autoUpdateGFWList={form.autoUpdateGfwList}
+                            detectedSystemProxy={detectedSystemProxy}
+                            systemProxySelf={systemProxyHint.self}
+                            isRefreshingSystemProxy={isRefreshingSystemProxy}
+                            onAutoStartChange={(value) =>
+                              setField("autoStart", value)
+                            }
+                            onAutoUpdateGFWListChange={(value) =>
+                              setField("autoUpdateGfwList", value)
+                            }
+                            onRefreshSystemProxy={() => {
+                              void refreshSystemProxyState();
                             }}
+                            onVerboseLogChange={(value) =>
+                              setField("verboseLog", value)
+                            }
+                            setUseDetectedSystemProxy={
+                              setUseDetectedSystemProxy
+                            }
+                            useDetectedSystemProxy={useDetectedSystemProxy}
+                            verboseLog={form.verboseLog}
                           />
                         ),
-                      },
-                    ]
-                  : []),
-                ...(automatic !== null && !isLoading
-                  ? [{ id: "about", label: "About", content: <About /> }]
-                  : []),
-              ].filter(
-                (s) =>
-                  (automatic === null && !isLoading) ||
-                  (s.id === "rules" && !isLoading) ||
-                  !["network", "http", "rules"].includes(s.id),
-              )}
-            />
-          </div>
+                    },
+                    {
+                      id: "network",
+                      label: "Network & DNS",
+                      content: (
+                        <GeneralSettingsPanel
+                          form={form}
+                          gfwProxyActive={gfwProxyActive}
+                          interfaceOptions={interfaceOptions}
+                          isLoading={isLoading}
+                          onInterfacesLoaded={setInterfaces}
+                          setField={setField}
+                          setToast={setToast}
+                        />
+                      ),
+                    },
+                    {
+                      id: "http",
+                      label: "Fixed HTTP Proxy",
+                      content: (
+                        <HttpProxyPanel
+                          form={form}
+                          httpProxyText={httpProxyText}
+                          interfaceOptions={interfaceOptions}
+                          isLoading={isLoading}
+                          setField={setField}
+                        />
+                      ),
+                    },
+                    {
+                      id: "rules",
+                      label:
+                        automatic === null
+                          ? "Routing Rules"
+                          : "Interface Rules",
+                      content:
+                        automatic !== null ? (
+                          <InterfaceRules
+                            rules={form.interfaceRules ?? []}
+                            interfaces={interfaces}
+                            change={(v) => setField("interfaceRules", v)}
+                          />
+                        ) : (
+                          <RulesSettingsPanel
+                            form={form}
+                            isLoading={isLoading}
+                            isUpdatingGFWList={isUpdatingGFWList}
+                            onUpdateGFWList={() => {
+                              void handleGFWListUpdate();
+                            }}
+                            setField={setField}
+                          />
+                        ),
+                    },
+                    ...(status.connectionMonitor
+                      ? [
+                          {
+                            id: "connections",
+                            label: "Connections",
+                            activeOnly: true,
+                            content: <ConnectionsPanel />,
+                          },
+                        ]
+                      : []),
+                    ...(status.qualityMonitor
+                      ? [
+                          {
+                            id: "quality",
+                            label: "Network Quality",
+                            activeOnly: true,
+                            content: <QualityPanel />,
+                          },
+                        ]
+                      : []),
+                    ...(status.credentialManager &&
+                    automatic !== null &&
+                    !isLoading
+                      ? [
+                          {
+                            id: "diagnostics",
+                            label: "Diagnostics",
+                            content: (active: boolean) => (
+                              <Diagnostics
+                                active={active}
+                                manager={status.credentialManager!}
+                                rules={form.interfaceRules ?? []}
+                                stage={(rules) => {
+                                  setField("interfaceRules", rules);
+                                  window.location.hash = "rules";
+                                  setToast({
+                                    kind: "success",
+                                    message:
+                                      "Draft updated. Review and Save to apply to new connections.",
+                                  });
+                                }}
+                              />
+                            ),
+                          },
+                        ]
+                      : []),
+                    ...(automatic !== null && !isLoading
+                      ? [{ id: "about", label: "About", content: <About /> }]
+                      : []),
+                  ].filter(
+                    (s) =>
+                      (automatic === null && !isLoading) ||
+                      (s.id === "rules" && !isLoading) ||
+                      !["network", "http", "rules"].includes(s.id),
+                  )}
+                />
+              </div>
 
-          <LogsPanel
-            isClearingLogs={isClearingLogs}
-            onClearLogs={() => {
-              void handleClearLogs();
-            }}
-            visibleLogs={visibleLogs}
-          />
-        </div>
+              <LogsPanel
+                isClearingLogs={isClearingLogs}
+                onClearLogs={() => {
+                  void handleClearLogs();
+                }}
+                visibleLogs={visibleLogs}
+              />
+            </div>
+          </>
+        )}
       </main>
 
       {toast?.kind === "success" ? (

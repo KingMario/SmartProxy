@@ -176,6 +176,9 @@ export function getConfigSignature(config: ConfigResponse): string {
 
 export function normalizeStatus(nextStatus: StatusResponse): StatusResponse {
   return {
+    serviceMode: nextStatus.serviceMode,
+    serviceUnavailable: nextStatus.serviceUnavailable,
+    socksRunning: nextStatus.socksRunning,
     portal: nextStatus.portal,
     systemProxyControl: nextStatus.systemProxyControl,
     connectionMonitor: nextStatus.connectionMonitor,

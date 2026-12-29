@@ -545,6 +545,45 @@ describe("App", () => {
     expect(screen.queryByRole("tab", { name: "Routing Rules" })).toBeNull();
     expect(screen.queryByText(/Auto-update GFWList/)).toBeNull();
   });
+  it("opens while stopped and preserves SOCKS5 edits across service operations", async () => {
+    setupMocks({ zeroConfig: true, autoStart: false });
+    const fallback = mockFetchJson.getMockImplementation() as typeof fetchJson;
+    let running = false;
+    mockFetchJson.mockImplementation((url: string, init?: RequestInit) =>
+      url === "/api/status"
+        ? Promise.resolve({
+            serviceMode: true,
+            running,
+            socksRunning: false,
+            httpProxyPort: 17890,
+          })
+        : fallback(url, init),
+    );
+    mockPost.mockImplementation(async (url: string) => {
+      running = url !== "/api/stop";
+    });
+    render(<App />);
+    const start = await screen.findByRole("button", { name: "Start service" });
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    expect(mockFetchJson).not.toHaveBeenCalledWith("/api/config");
+    await user.click(start);
+    await screen.findByText(/Service running · HTTP 17890 · SOCKS5 off/);
+    const toggle = await screen.findByLabelText("Enable SOCKS5");
+    expect(screen.getByLabelText("SOCKS5 Port")).toBeDisabled();
+    await user.click(toggle);
+    await user.click(screen.getByRole("button", { name: "Restart service" }));
+    expect(mockPost).toHaveBeenCalledWith("/api/restart");
+    await user.click(screen.getByRole("button", { name: "Stop service" }));
+    await screen.findByText("Service stopped");
+    await user.click(start);
+    expect(await screen.findByLabelText("Enable SOCKS5")).toBeChecked();
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(mockPost).toHaveBeenCalledWith(
+      "/api/config",
+      expect.objectContaining({ autoStart: true }),
+    );
+  });
+
   // ── Initial render ────────────────────────────────────────────────────────
   it("only reads Windows connections while the Connections tab is active", async () => {
     const fallback = mockFetchJson.getMockImplementation() as typeof fetchJson;

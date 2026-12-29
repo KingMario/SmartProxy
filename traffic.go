@@ -38,18 +38,24 @@ func (s *trafficSampler) sample(ctx context.Context, rows []observedConnection, 
 		return
 	}
 	if console != nil {
-		endpoint := console.String()
-		for i := range rows {
-			if rows[i].Local == endpoint || rows[i].Remote == endpoint {
-				rows[i].Excluded = true
-			}
-		}
+		excludeConsole(rows, console.String())
 	}
 	fillSystemTraffic(ctx, rows)
 	if ctx.Err() != nil {
 		return
 	}
 	s.update(rows, time.Now())
+}
+
+func excludeConsole(rows []observedConnection, endpoint string) {
+	if endpoint == "" {
+		return
+	}
+	for i := range rows {
+		if rows[i].Local == endpoint || rows[i].Remote == endpoint {
+			rows[i].Excluded = true
+		}
+	}
 }
 
 func (s *trafficSampler) update(rows []observedConnection, now time.Time) {

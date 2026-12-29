@@ -24,15 +24,13 @@ type consoleEndpoint struct {
 func (e consoleEndpoint) host() string { return fmt.Sprintf("127.0.0.1:%d", e.Port) }
 func (e consoleEndpoint) base() string { return "http://" + e.host() }
 
-func serviceConsole(path string, port int, mux *http.ServeMux) (http.Handler, error) {
-	return publishConsole(path, consoleEndpoint{port, rand.Text()}, mux)
-}
-func publishConsole(path string, e consoleEndpoint, mux *http.ServeMux) (http.Handler, error) {
+func writeEndpoint(path string, e consoleEndpoint) error {
 	b, _ := json.Marshal(e)
-	// Parent directory ACL grants the designated operator read access.
-	if err := os.WriteFile(path, b, 0640); err != nil {
-		return nil, err
-	}
+	return os.WriteFile(path, b, 0640)
+}
+
+// Only the tray issues browser tickets. Its session outlives service restarts.
+func browserConsole(e consoleEndpoint, mux *http.ServeMux) http.Handler {
 	session := rand.Text()
 	var mu sync.Mutex
 	var ticket string
@@ -83,7 +81,7 @@ func publishConsole(path string, e consoleEndpoint, mux *http.ServeMux) (http.Ha
 			r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 		}
 		handler.ServeHTTP(w, r)
-	}), nil
+	})
 }
 
 func readConsole(dir string) (consoleEndpoint, error) {
@@ -98,11 +96,7 @@ func readConsole(dir string) (consoleEndpoint, error) {
 	return e, nil
 }
 
-func consoleLogin(dir string) (string, error) {
-	e, err := readConsole(dir)
-	if err != nil {
-		return "", err
-	}
+func consoleLogin(e consoleEndpoint) (string, error) {
 	req, err := http.NewRequest("POST", e.base()+"/service/ticket", nil)
 	if err != nil {
 		return "", err
