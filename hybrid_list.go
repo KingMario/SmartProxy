@@ -78,21 +78,19 @@ func (p *ProxyServer) downloadOnExit(ctx context.Context, name string) ([]byte, 
 		if err != nil {
 			return nil, err
 		}
-		var last error
+		var public []string
 		for _, ip := range ips {
-			if internalIP(ip) {
-				continue
+			if !internalIP(ip) {
+				public = append(public, ip)
 			}
-			conn, err := newInterfaceDialer(info, 5*time.Second).DialContext(ctx, "tcp4", net.JoinHostPort(ip, port))
-			if err == nil {
-				return conn, nil
-			}
-			last = err
 		}
-		if last == nil {
-			last = errors.New("no public subscription address")
+		if len(public) == 0 {
+			return nil, errors.New("no public subscription address")
 		}
-		return nil, last
+		dialer := newInterfaceDialer(info, 5*time.Second)
+		return raceAddresses(ctx, public, func(c context.Context, ip string) (net.Conn, error) {
+			return dialer.DialContext(c, "tcp4", net.JoinHostPort(ip, port))
+		})
 	}}
 	defer transport.CloseIdleConnections()
 	return downloadList(ctx, officialGFWListURL, &http.Client{Transport: transport, Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }})

@@ -19,6 +19,57 @@ import (
 
 const maxDNSCacheEntries = 1024
 
+type dnsAnswer struct {
+	server int
+	ips    []string
+	ttl    time.Duration
+	err    error
+}
+
+// Collect nearby answers from the same scope. Never wait out a stalled
+// resolver, or start extra queries after the first usable response.
+func collectDNSAnswers(ctx context.Context, results <-chan dnsAnswer, pending int, retry func(int) int) ([]string, time.Duration, error) {
+	var sets [][]string
+	var ttl time.Duration
+	var failures []error
+	var grace <-chan time.Time
+	for pending > 0 {
+		select {
+		case <-ctx.Done():
+			return nil, 0, ctx.Err()
+		case <-grace:
+			return interleaveAddresses(sets), ttl, nil
+		case a := <-results:
+			pending--
+			if a.err != nil || len(a.ips) == 0 {
+				if a.err == nil {
+					a.err = errors.New("empty DNS answer")
+				}
+				failures = append(failures, a.err)
+				if len(sets) == 0 && retry != nil {
+					pending += retry(a.server)
+				}
+				continue
+			}
+			if len(sets) == 0 {
+				ttl = a.ttl
+				if pending > 0 {
+					grace = time.After(15 * time.Millisecond)
+				}
+			}
+			ttl = min(ttl, a.ttl)
+			sets = append(sets, a.ips)
+		}
+	}
+	if len(sets) > 0 {
+		return interleaveAddresses(sets), ttl, nil
+	}
+	if len(failures) == 0 {
+		return nil, 0, errors.New("no DNS answers")
+	}
+	return nil, 0, errors.Join(failures...)
+}
+
 type dnsBinding struct {
 	endpoint  string
 	bootstrap string
@@ -264,13 +315,7 @@ func (r *routedDNSResolver) resolveDoH(ctx context.Context, host string, binding
 	}
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
-	type result struct {
-		ips []string
-		ttl time.Duration
-		err error
-	}
-	// Each worker can finish even after another answer has won.
-	results := make(chan result, len(bootstrap))
+	results := make(chan dnsAnswer, len(bootstrap))
 	seen := make(map[string]bool)
 	for _, raw := range bootstrap {
 		if err := ctx.Err(); err != nil {
@@ -289,22 +334,10 @@ func (r *routedDNSResolver) resolveDoH(ctx context.Context, host string, binding
 			if err != nil {
 				err = fmt.Errorf("DoH %s: %w", ip, err)
 			}
-			results <- result{ips, ttl, err}
+			results <- dnsAnswer{ips: ips, ttl: ttl, err: err}
 		}()
 	}
-	var failures []error
-	for range seen {
-		select {
-		case <-ctx.Done():
-			return nil, 0, ctx.Err()
-		case res := <-results:
-			if res.err == nil {
-				return res.ips, res.ttl, nil
-			}
-			failures = append(failures, res.err)
-		}
-	}
-	return nil, 0, errors.Join(failures...)
+	return collectDNSAnswers(ctx, results, len(seen), nil)
 }
 
 func resolveDoHChain(ctx context.Context, client *http.Client, endpoint, host string) ([]string, time.Duration, error) {

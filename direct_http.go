@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"slices"
 	"strings"
 	"time"
 )
@@ -64,6 +65,21 @@ func (p *ProxyServer) dialBound(host, target string, trace *dialTrace, cfg Confi
 	_, port, err := net.SplitHostPort(target)
 	if err != nil {
 		return nil, err
+	}
+	if label != "Captive portal" && !slices.ContainsFunc(ips, internalIP) {
+		dialer := newInterfaceDialer(info, 15*time.Second)
+		done := trace.startTCP()
+		conn, err := raceAddresses(ctx, ips, func(c context.Context, ip string) (net.Conn, error) {
+			return dialer.DialContext(c, "tcp4", net.JoinHostPort(ip, port))
+		})
+		done()
+		if err != nil {
+			return nil, fmt.Errorf("%s connect %s on %q: %w", label, target, iface, err)
+		}
+		if verbose {
+			p.addLog(fmt.Sprintf("[HTTP 17891] %s connected to %s (local %s)", target, conn.RemoteAddr(), conn.LocalAddr()))
+		}
+		return conn, nil
 	}
 	var failures []error
 	for i, ip := range ips {
@@ -126,98 +142,72 @@ func lookupInterfaceDNS(ctx context.Context, host string, info interfaceInfo, se
 	if len(servers) == 0 {
 		return nil, fmt.Errorf("no IPv4 DNS servers for selected interface; configure DNS server IPs")
 	}
-	if len(servers) == 1 {
-		return lookupInterfaceServer(ctx, host, info, servers[0])
-	}
-	// Do not spend a full resolver timeout on a dead primary. Keep a
-	// small window even when a scoped network lists many resolvers.
+	// Share a single collection window across servers and transports. Only
+	// start a replacement server if both queries to an active server failed.
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	type answer struct {
-		ips []string
-		err error
-	}
-	results := make(chan answer, 3)
-	query := func(server string) {
-		ips, err := lookupInterfaceServer(ctx, host, info, server)
-		results <- answer{ips, err}
-	}
-	next := min(len(servers), cap(results))
-	for _, server := range servers[:next] {
-		go query(server)
-	}
-	var failures []error
-	for range servers {
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case a := <-results:
-			if a.err == nil {
-				return a.ips, nil
-			}
-			failures = append(failures, a.err)
-			if next < len(servers) {
-				go query(servers[next])
-				next++
-			}
+	const maxServers = 3
+	results := make(chan dnsAnswer, 2*maxServers)
+	start := func(i int) {
+		for _, tcp := range []bool{false, true} {
+			go func() {
+				ips, err := lookupInterfaceTransport(ctx, host, info, servers[i], tcp)
+				results <- dnsAnswer{ips: ips, err: err, server: i}
+			}()
 		}
 	}
-	return nil, fmt.Errorf("interface DNS query failed: %w", errors.Join(failures...))
+	next := min(len(servers), maxServers)
+	for i := 0; i < next; i++ {
+		start(i)
+	}
+	failed := make([]bool, len(servers))
+	ips, _, err := collectDNSAnswers(ctx, results, 2*next, func(server int) int {
+		if !failed[server] {
+			failed[server] = true
+			return 0
+		}
+		if next == len(servers) {
+			return 0
+		}
+		start(next)
+		next++
+		return 2
+	})
+	if err != nil {
+		return nil, fmt.Errorf("interface DNS query failed: %w", err)
+	}
+	return ips, nil
 }
 
-// Race both transports on one interface and server. Cancel the other lookup
-// only after receiving a usable IPv4 answer or reaching the shared deadline.
-func lookupInterfaceServer(parent context.Context, host string, info interfaceInfo, server string) ([]string, error) {
+func lookupInterfaceTransport(parent context.Context, host string, info interfaceInfo, server string, forceTCP bool) ([]string, error) {
 	ctx, cancel := context.WithTimeout(parent, 3*time.Second)
 	defer cancel()
-	type result struct {
-		ips []net.IP
-		err error
-	}
-	results := make(chan result, 2)
-	query := func(forceTCP bool) {
-		resolver := &net.Resolver{PreferGo: true, StrictErrors: true, Dial: func(_ context.Context, network, _ string) (net.Conn, error) {
-			if forceTCP {
-				network = "tcp"
-			}
-			dialer := newInterfaceDialer(info, 3*time.Second)
-			if strings.HasPrefix(network, "udp") {
-				dialer.LocalAddr = &net.UDPAddr{IP: net.ParseIP(info.ip)}
-			}
-			if !strings.HasSuffix(network, "4") && !strings.HasSuffix(network, "6") {
-				network += "4"
-			}
-			conn, err := dialer.DialContext(ctx, network, server)
-			if err == nil {
-				// LookupIP may return on cancellation while a DNS read is pending.
-				context.AfterFunc(ctx, func() { conn.Close() })
-			}
-			return conn, err
-		}}
-		ips, err := resolver.LookupIP(ctx, "ip4", host)
-		results <- result{ips, err}
-	}
-
-	go query(true)
-	go query(false)
-	var failures []error
-	for len(failures) < 2 {
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case r := <-results:
-			if r.err == nil && len(r.ips) > 0 {
-				ips := make([]string, len(r.ips))
-				for i, ip := range r.ips {
-					ips[i] = ip.String()
-				}
-				return ips, nil
-			}
-			if r.err == nil {
-				r.err = fmt.Errorf("no IPv4 answer")
-			}
-			failures = append(failures, r.err)
+	resolver := &net.Resolver{PreferGo: true, StrictErrors: true, Dial: func(_ context.Context, network, _ string) (net.Conn, error) {
+		if forceTCP {
+			network = "tcp"
 		}
+		dialer := newInterfaceDialer(info, 3*time.Second)
+		if strings.HasPrefix(network, "udp") {
+			dialer.LocalAddr = &net.UDPAddr{IP: net.ParseIP(info.ip)}
+		}
+		if !strings.HasSuffix(network, "4") && !strings.HasSuffix(network, "6") {
+			network += "4"
+		}
+		conn, err := dialer.DialContext(ctx, network, server)
+		if err == nil {
+			// LookupIP may return on cancellation while a DNS read is pending.
+			context.AfterFunc(ctx, func() { conn.Close() })
+		}
+		return conn, err
+	}}
+	ips, err := resolver.LookupIP(ctx, "ip4", host)
+
+	if err != nil {
+		return nil, err
 	}
-	return nil, errors.Join(failures...)
+	addrs := make([]string, len(ips))
+	for i, ip := range ips {
+		addrs[i] = ip.String()
+	}
+	return addrs, nil
 }

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 )
@@ -175,6 +176,21 @@ func (p *ProxyServer) dialResolved(ctx context.Context, targetAddr string, route
 }
 
 func dialAddresses(ctx context.Context, targetAddr, port string, ips []string, iface string, protected bool, trace *dialTrace, info interfaceInfo) (net.Conn, error) {
+	system := func(ip string) bool {
+		return usesSystemRoute(ip) || (protected && (internalIP(ip) || (trace.epoch != nil && trace.epoch.paths.specific(ip))))
+	}
+	trace.route = iface
+	// Keep system/private routes out of interface competitions.
+	if info.index > 0 && !slices.ContainsFunc(ips, system) {
+		defer trace.startTCP()()
+		conn, err := raceAddresses(ctx, ips, func(c context.Context, ip string) (net.Conn, error) {
+			return dialResolvedIP(c, ip, port, info)
+		})
+		if err != nil {
+			return nil, fmt.Errorf("connect %s: %w", targetAddr, err)
+		}
+		return conn, nil
+	}
 	var failures []error
 	for i, ip := range ips {
 		attempt := ctx
@@ -190,7 +206,7 @@ func dialAddresses(ctx context.Context, targetAddr, port string, ips []string, i
 		}
 		trace.route = iface
 		binding := info
-		if usesSystemRoute(ip) || (protected && (internalIP(ip) || (trace.epoch != nil && trace.epoch.paths.specific(ip)))) {
+		if system(ip) {
 			binding = interfaceInfo{}
 			trace.route = "System"
 		}
