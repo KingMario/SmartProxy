@@ -54,7 +54,21 @@ user's Run entry starts the tray on next login. To start it now from a normal sh
 & "$env:ProgramFiles\SmartProxy Service\SmartProxy-Service.exe" -tray -state-dir "$env:ProgramFiles\SmartProxy Service\state"
 ```
 
-For rollback quit the tray and run `.\installer\windows\service.ps1 Remove`
+To upgrade a running Windows service, quit the tray and run the following
+command in elevated PowerShell with a trusted build. Restart the tray from
+a normal shell using the command above.
+
+```powershell
+.\installer\windows\service.ps1 Upgrade -Source .\dist\windows\SmartProxy-Service.exe
+```
+
+The upgrade skips identical builds and restores the old executable if the
+new service fails to start. After a successful start it keeps the two latest
+rollback executables named `previous-yyyyMMddHHmmss.exe` in the service
+directory. It leaves configuration, history, and desktop backups alone.
+To revert a build, use Upgrade with the saved executable as the source.
+
+To remove the service quit the tray and run `.\installer\windows\service.ps1 Remove`
 as the same elevated operator. The previous login entry is restored if still
 managed by this script. Start the standalone app manually. Archive the retained
 Program Files installation directory before reinstalling.

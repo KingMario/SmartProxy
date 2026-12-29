@@ -1,5 +1,5 @@
 #Requires -RunAsAdministrator
-param([ValidateSet('Install','Remove')][string]$Action='Install',
+param([ValidateSet('Install','Upgrade','Remove')][string]$Action='Install',
       [string]$Source="$PSScriptRoot\SmartProxy-Service.exe")
 $ErrorActionPreference='Stop'
 $root=Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'SmartProxy Service'
@@ -23,9 +23,17 @@ function Remove-Registration {
     sc.exe delete SmartProxy
     if ($LASTEXITCODE) {throw 'Service removal failed'}
 }
-if ($Action -eq 'Remove') {
+if ($Action -in 'Remove','Upgrade') {
     $svc=Get-CimInstance Win32_Service -Filter "Name='SmartProxy'"
     if ($svc.PathName -ne $binary) {throw 'Unexpected service path'}
+    if ($Action -eq 'Upgrade') {
+        if ($svc.State -ne 'Running') {throw 'Start SmartProxy before upgrading'}
+        if ((Get-Item -LiteralPath $root).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+            throw 'Unexpected service directory link'
+        }
+        & "$PSScriptRoot\upgrade-service.ps1" -Root $root -Source $Source
+        return
+    }
     Restore-Login
     Remove-Registration
     return
