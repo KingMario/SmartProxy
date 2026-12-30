@@ -58,6 +58,9 @@ func TestTrayConsoleSurvivesServiceRestart(t *testing.T) {
 	call := func(method, path string, code int) string {
 		t.Helper()
 		req, _ := http.NewRequest(method, e.base()+path, nil)
+		if path == "/api/route-traces" || path == "/api/quality" || path == "/api/dns-cache" {
+			req.Header.Set("X-SmartProxy-Observe", "1")
+		}
 		if path == "/service/session" {
 			req.Header.Set("X-SmartProxy-Ticket", ticket)
 		}
@@ -91,6 +94,27 @@ func TestTrayConsoleSurvivesServiceRestart(t *testing.T) {
 	call("POST", "/api/start", 204)
 	status(true)
 	call("GET", "/api/config", 200)
+	rec := newRouteRecorder(time.Now())
+	p.quality.add(qualitySample{recorder: rec, at: time.Now(), key: qualityKey{Target: "example.test:443"}})
+	if !strings.Contains(call("GET", "/api/route-traces", 200), rec.id) {
+		t.Fatal("missing service trace")
+	}
+	call("DELETE", "/api/route-traces", 405)
+	resolver := p.dnsResolver()
+	resolver.mu.Lock()
+	resolver.cache[dnsCacheKey{host: "cache.test"}] = dnsCacheEntry{ips: []string{"192.0.2.1"}, expires: time.Now().Add(time.Minute)}
+	resolver.mu.Unlock()
+	if !strings.Contains(call("GET", "/api/dns-cache", 200), "cache.test") {
+		t.Fatal("missing DNS cache")
+	}
+	call("DELETE", "/api/dns-cache", 200)
+	if strings.TrimSpace(call("GET", "/api/dns-cache", 200)) != "[]" || !strings.Contains(call("GET", "/api/route-traces", 200), rec.id) {
+		t.Fatal("unexpected cache clear scope")
+	}
+	call("DELETE", "/api/quality", 200)
+	if strings.TrimSpace(call("GET", "/api/route-traces", 200)) != "[]" {
+		t.Fatal("service trace retained")
+	}
 	before, _ := readConsole(dir)
 	call("POST", "/api/restart", 204)
 	after, _ := readConsole(dir)

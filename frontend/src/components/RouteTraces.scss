@@ -1,0 +1,95 @@
+.route-traces {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  .trace-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.65rem;
+  }
+  .trace-tools {
+    display: flex;
+    gap: 0.65rem;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  .trace-tools input[type="search"] {
+    min-width: 0;
+    flex: 1 1 18rem;
+  }
+  .trace-tools label {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+  }
+  summary {
+    cursor: pointer;
+    padding: 0.55rem 0;
+  }
+  details {
+    border-top: 1px solid #808a99;
+  }
+  small {
+    display: block;
+    font-weight: normal;
+    line-height: 1.5;
+  }
+  .trace-scroll {
+    overflow: auto;
+    max-height: 17rem;
+  }
+  table {
+    border-collapse: collapse;
+    width: 100%;
+    font-size: 0.86rem;
+  }
+  th,
+  td {
+    padding: 0.4rem;
+    text-align: right;
+    border-bottom: 1px solid #808a99;
+  }
+  th:first-child {
+    text-align: left;
+    min-width: 12rem;
+  }
+  thead th {
+    white-space: nowrap;
+  }
+  ol {
+    margin: 0.5rem 0;
+    padding: 0;
+  }
+  li {
+    display: grid;
+    grid-template-columns: 5.5rem minmax(0, 1fr);
+    padding: 0.32rem 0;
+    gap: 0.35rem;
+    font-size: 0.9rem;
+  }
+  li span {
+    font-variant-numeric: tabular-nums;
+  }
+  .trace-issue {
+    text-decoration: underline dotted;
+  }
+  p {
+    margin: 0.4rem 0;
+    font-weight: 600;
+  }
+}
+.route-traces.dns-cache {
+  margin-bottom: 1rem;
+  td {
+    min-width: 9rem;
+    text-align: left;
+  }
+  th {
+    text-align: left;
+  }
+  td:last-child,
+  th:last-child {
+    min-width: 5rem;
+    text-align: right;
+    white-space: nowrap;
+  }
+}

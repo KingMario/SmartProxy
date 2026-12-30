@@ -3,6 +3,7 @@ import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import "./App.scss";
 
 import AppHeader from "./components/AppHeader";
+import RouteTraces from "./components/RouteTraces";
 import Diagnostics from "./components/Diagnostics";
 import InterfaceRules from "./components/InterfaceRules";
 import About from "./components/About";
@@ -677,29 +678,33 @@ function App() {
                           },
                         ]
                       : []),
-                    ...(status.credentialManager &&
+                    ...((status.credentialManager || status.routeTracing) &&
                     automatic !== null &&
                     !isLoading
                       ? [
                           {
                             id: "diagnostics",
                             label: "Diagnostics",
-                            content: (active: boolean) => (
-                              <Diagnostics
-                                active={active}
-                                manager={status.credentialManager!}
-                                rules={form.interfaceRules ?? []}
-                                stage={(rules) => {
-                                  setField("interfaceRules", rules);
-                                  window.location.hash = "rules";
-                                  setToast({
-                                    kind: "success",
-                                    message:
-                                      "Draft updated. Review and Save to apply to new connections.",
-                                  });
-                                }}
-                              />
-                            ),
+                            content: (active: boolean) =>
+                              status.credentialManager ? (
+                                <Diagnostics
+                                  tracing={status.routeTracing}
+                                  active={active}
+                                  manager={status.credentialManager!}
+                                  rules={form.interfaceRules ?? []}
+                                  stage={(rules) => {
+                                    setField("interfaceRules", rules);
+                                    window.location.hash = "rules";
+                                    setToast({
+                                      kind: "success",
+                                      message:
+                                        "Draft updated. Review and Save to apply to new connections.",
+                                    });
+                                  }}
+                                />
+                              ) : active ? (
+                                <RouteTraces />
+                              ) : null,
                           },
                         ]
                       : []),

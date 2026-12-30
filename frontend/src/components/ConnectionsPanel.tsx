@@ -11,6 +11,7 @@ type Connection = {
   entry?: string;
   rule?: string;
   target?: string;
+  requestId?: string;
   outLocal?: string;
   outRemote?: string;
   uploaded?: number;
@@ -76,6 +77,7 @@ export default function ConnectionsPanel() {
           row.entry,
           row.rule,
           row.target,
+          row.requestId,
           row.outLocal,
           row.outRemote,
         ]
@@ -247,6 +249,11 @@ export default function ConnectionsPanel() {
                     </span>
                   </summary>
                   <div className="connections__addresses">
+                    {row.requestId && (
+                      <div>
+                        Request ID <code>{row.requestId}</code>
+                      </div>
+                    )}
                     {row.trafficIssue && (
                       <div>
                         <small>{trafficIssues[row.trafficIssue]}</small>

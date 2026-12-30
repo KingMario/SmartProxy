@@ -133,6 +133,14 @@ func TestQualitySOCKSRetry(t *testing.T) {
 	if r.Entry != "SOCKS5" || r.Target != "retry.test:"+port || r.Attempts != 1 || r.Success != 1 || r.DNSCount != 1 || r.TCPMs < 0 || r.TCPMs > r.MeanMs || r.Completed != 1 || r.Uploaded == 0 || r.Downloaded == 0 {
 		t.Fatal(r)
 	}
+	reports := p.quality.reports(time.Now())
+	if len(reports) != 1 || reports[0].ID == "" || reports[0].Target != r.Target || reports[0].IP != "127.0.0.1" {
+		t.Fatalf("SOCKS trace: %+v", reports)
+	}
+	steps := reports[0].Steps
+	if len(steps) < 3 || steps[1].Source != "Configured DoH" || steps[len(steps)-1].Kind != "TCP" || steps[len(steps)-1].Result != "OK" {
+		t.Fatalf("SOCKS steps: %+v", steps)
+	}
 	history := p.quality.history.view(time.Now(), "")
 	if len(history.Rows) != 1 || history.Rows[0].Attempts != 1 || history.Rows[0].Target != r.Target || history.Rows[0].DNSCount != 1 {
 		t.Fatalf("unexpected multi-address history: %+v", history)

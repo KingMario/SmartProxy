@@ -85,6 +85,7 @@ export type StatusResponse = {
     interface?: string;
   } | null;
   connectionMonitor?: boolean;
+  routeTracing?: boolean;
   qualityMonitor?: boolean;
   credentialManager?: string;
   httpProxyIface?: string;

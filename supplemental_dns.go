@@ -32,7 +32,7 @@ func (p *ProxyServer) addressSources(host string, route outboundRoute, tr *dialT
 			lookup, cancel := context.WithTimeout(ctx, 1200*time.Millisecond)
 			defer cancel()
 			var err error
-			ips, err = p.dnsResolver().lookup(lookup, host, outboundRoute{}, info)
+			ips, err = p.dnsResolver().lookup(tr.dnsContext(lookup, "System"), host, outboundRoute{}, info)
 			if err != nil || !allowed(ctx) {
 				return nil
 			}
@@ -56,7 +56,7 @@ func (p *ProxyServer) addressSources(host string, route outboundRoute, tr *dialT
 		done := tr.startDNS()
 		defer done()
 		seen := append(append([]string(nil), primary...), confirmed...)
-		ips := p.supplementalDNS(ctx, host, info, e.paths, seen)
+		ips := p.supplementalDNS(tr.dnsContext(ctx, "Supplemental DoH"), host, info, e.paths, seen)
 		if !allowed(ctx) {
 			return nil
 		}

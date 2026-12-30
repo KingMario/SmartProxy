@@ -37,6 +37,8 @@ func registerAPI(mux *http.ServeMux, p *ProxyServer) {
 	}
 	mux.HandleFunc("/api/connections", p.handleConnections)
 	mux.HandleFunc("/api/portal/check", p.handlePortalCheck)
+	mux.HandleFunc("/api/route-traces", p.handleTraces)
+	mux.HandleFunc("/api/dns-cache", p.handleDNSCache)
 	mux.HandleFunc("/api/quality", p.handleQuality)
 	mux.HandleFunc("/api/route-history", p.handleHistory)
 	mux.HandleFunc("/api/interfaces", func(w http.ResponseWriter, r *http.Request) {
@@ -179,6 +181,7 @@ func registerAPI(mux *http.ServeMux, p *ProxyServer) {
 			"portal":              p.portalView(),
 			"systemProxyControl":  (p.proxyControl != nil && !p.serviceMode) || p.trayBridge != nil,
 			"connectionMonitor":   connectionMonitorSupported,
+			"routeTracing":        true,
 			"qualityMonitor":      true,
 			"credentialManager":   desktopManager(p),
 			"port":                p.Config.Port,

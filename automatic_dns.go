@@ -53,7 +53,7 @@ func (r *routedDNSResolver) checkPrivate(ctx context.Context, host string, trace
 			check, cancel = context.WithTimeout(ctx, 1200*time.Millisecond)
 			defer cancel()
 		}
-		resolved, err := r.lookup(check, host, outboundRoute{}, interfaceInfo{})
+		resolved, err := r.lookup(trace.dnsContext(check, "System"), host, outboundRoute{}, interfaceInfo{})
 		if ctx.Err() != nil {
 			trace.route = "System"
 			return nil, ctx.Err()

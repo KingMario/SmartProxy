@@ -7,6 +7,8 @@ import {
   type DomainObservation,
 } from "./relatedDomains";
 import "./Diagnostics.scss";
+import DNSCache from "./DNSCache";
+import RouteTraces from "./RouteTraces";
 import { BrowserEvidence } from "./BrowserEvidence";
 import { inPeriod, matchingRequests, type BrowserRow } from "./browserReport";
 
@@ -84,14 +86,17 @@ function mergeSuggestions(rules: InterfaceRule[], selected: Suggestion[]) {
 export default function Diagnostics({
   active,
   manager,
+  tracing,
   rules,
   stage,
 }: {
   active: boolean;
   manager: string;
+  tracing?: boolean;
   rules: InterfaceRule[];
   stage: (rules: InterfaceRule[]) => void;
 }) {
+  const [includeTraces, setIncludeTraces] = useState(false);
   const [configured, setConfigured] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -142,6 +147,7 @@ export default function Diagnostics({
           setDomains([]);
           setHistory([]);
         }
+        setIncludeTraces(false);
         requested.current = next;
         setRange(next);
         setSnapshot(data);
@@ -197,6 +203,7 @@ export default function Diagnostics({
   }
   async function ask() {
     setAttach(false);
+    setIncludeTraces(false);
     setBusy(true);
     setError("");
     setSelected([]);
@@ -206,6 +213,7 @@ export default function Diagnostics({
         endpoint,
         post({
           action: "ask",
+          includeTraces: (tracing && !range && includeTraces) || undefined,
           window: range,
           domains,
           question,
@@ -253,6 +261,7 @@ export default function Diagnostics({
   function toggleDomain(host: string) {
     if (domains.length >= 20 && !domains.includes(host)) return;
     setDomains(toggle(domains, host));
+    setIncludeTraces(false);
     setAttach(false);
     setOptions([]);
     setSelected([]);
@@ -344,6 +353,7 @@ export default function Diagnostics({
           <p>After manual changes, choose Check key & refresh.</p>
         </details>
         {error && <p role="alert">{error}</p>}
+        {active && tracing && <DNSCache />}
         <fieldset disabled={busy}>
           <legend>Connections · {domains.length}/20 selected</legend>
           <div className="diag-range">
@@ -625,6 +635,9 @@ export default function Diagnostics({
             replace={replaceReport}
           />
         </fieldset>
+        {tracing && active && !range && (
+          <RouteTraces domains={domains} embedded />
+        )}
         <div aria-live="polite">
           {history.map((t, i) => (
             <div key={i} className="diag-turn">
@@ -731,6 +744,18 @@ export default function Diagnostics({
         >
           Press → to use the suggestion.
         </small>
+        {tracing && !range && (
+          <label>
+            <input
+              type="checkbox"
+              checked={includeTraces}
+              disabled={!configured || busy || !domains.length}
+              onChange={(e) => setIncludeTraces(e.target.checked)}
+            />{" "}
+            Include up to 8 recent route traces for selected domains in this
+            message. IPs and interfaces use aliases. Request IDs stay local.
+          </label>
+        )}
         <small>
           Send shares your question, up to six previous turns, selected domains,
           connection statistics, route IDs, matching saved rules (including

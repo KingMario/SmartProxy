@@ -27,6 +27,8 @@ type qualityKey struct {
 
 // One trace per logical dial. Retries add time, never extra outcomes.
 type dialTrace struct {
+	recorder *routeRecorder
+	final    bool
 	// Shared only between interface attempts for this one target.
 	fallback      *fallbackState
 	systemDNSErr  error
@@ -59,6 +61,7 @@ type transferTotals struct {
 }
 
 type transferMeter struct {
+	requestID            string
 	portal               *portalState
 	pendingHTTP          func()
 	tlsResult            atomic.Int32
@@ -74,6 +77,8 @@ func (m *transferMeter) finish(up, down int64) {
 }
 
 type qualitySample struct {
+	recorder          *routeRecorder
+	remote            string
 	environment       string
 	key               qualityKey
 	at                time.Time
@@ -122,6 +127,9 @@ func (q *qualityLog) record(start time.Time, key qualityKey, d dialTrace, conn n
 		key.Route = "System"
 	}
 	s := qualitySample{key: key, at: now, elapsed: now.Sub(start), dns: d.dns, tcp: d.tcp, hasDNS: d.hasDNS}
+	if d.final {
+		s.recorder = d.recorder
+	}
 	if d.epoch != nil {
 		s.environment = d.epoch.id
 	}
@@ -140,6 +148,12 @@ func (q *qualityLog) record(start time.Time, key qualityKey, d dialTrace, conn n
 	}
 	if s.meter != nil {
 		m := s.meter
+		if s.recorder != nil {
+			m.requestID = s.recorder.id
+			if a, ok := conn.RemoteAddr().(*net.TCPAddr); ok && key.Route != "Upstream" {
+				s.remote = a.IP.String()
+			}
+		}
 		epoch, fallback := d.epoch, d.fallback
 		var health *addressHealth
 		var address addressKey

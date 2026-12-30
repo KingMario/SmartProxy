@@ -84,7 +84,8 @@ func startTrayConsole(dir string, control serviceControl) (consoleEndpoint, func
 	}
 	transport := &http.Transport{DialContext: (&net.Dialer{Timeout: time.Second}).DialContext, IdleConnTimeout: 30 * time.Second, ResponseHeaderTimeout: 16 * time.Second}
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != "GET" && r.Method != "POST" {
+		clearLocal := r.Method == http.MethodDelete && (r.URL.Path == "/api/quality" || r.URL.Path == "/api/dns-cache")
+		if r.Method != "GET" && r.Method != "POST" && !clearLocal {
 			http.Error(w, "GET or POST required", 405)
 			return
 		}

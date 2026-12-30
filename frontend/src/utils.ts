@@ -182,6 +182,7 @@ export function normalizeStatus(nextStatus: StatusResponse): StatusResponse {
     portal: nextStatus.portal,
     systemProxyControl: nextStatus.systemProxyControl,
     connectionMonitor: nextStatus.connectionMonitor,
+    routeTracing: nextStatus.routeTracing,
     qualityMonitor: nextStatus.qualityMonitor,
     credentialManager: nextStatus.credentialManager,
     httpProxyIface: nextStatus.httpProxyIface,

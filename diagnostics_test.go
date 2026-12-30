@@ -17,8 +17,10 @@ func (f diagnosisTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 
 func TestDiagnosticPrivacyAndRules(t *testing.T) {
 	p := &ProxyServer{logBuffer: []string{"HTTP CONNECT site.test:443: timeout secret-value", "[DNS] hidden.test -> 192.0.2.20"}}
+	rec := newRouteRecorder(time.Now())
+	rec.add(time.Now(), routeStep{Kind: "DNS", Source: "Interface UDP · 192.0.2.21", Route: "private-name", IPs: []string{"192.0.2.20"}, Result: "OK"})
 	for _, host := range []string{"site.test", "hidden.test", "192.0.2.20", "internal.local"} {
-		p.quality.add(qualitySample{meter: &transferMeter{}, key: qualityKey{Target: host + ":443", Route: "private-name", Entry: "HTTP"}, at: time.Now(), source: "192.0.2.20"})
+		p.quality.add(qualitySample{recorder: rec, meter: &transferMeter{}, key: qualityKey{Target: host + ":443", Route: "private-name", Entry: "HTTP"}, at: time.Now(), source: "192.0.2.20"})
 	}
 	d := newDiagnostics(p)
 	d.interfaces = func() ([]net.Interface, error) {
@@ -41,7 +43,7 @@ func TestDiagnosticPrivacyAndRules(t *testing.T) {
 		if r.URL.String() != "https://api.openai.com/v1/responses" || r.Header.Get("Authorization") != "Bearer "+key {
 			t.Fatal("wrong destination or credential")
 		}
-		for _, bad := range []string{"private-name", "hidden.test", "secret-value", "192.0.2.20", key} {
+		for _, bad := range []string{"private-name", "hidden.test", "secret-value", "192.0.2.20", "192.0.2.21", rec.id, key} {
 			if strings.Contains(string(b), bad) {
 				t.Fatal("unselected or sensitive data sent")
 			}
@@ -52,6 +54,9 @@ func TestDiagnosticPrivacyAndRules(t *testing.T) {
 		}
 		if json.Unmarshal(b, &payload) != nil || strings.Contains(payload.Input, "observations") || payload.Store == nil || *payload.Store || !strings.Contains(payload.Input, "timeout\":1") || !strings.Contains(payload.Input, "R7") {
 			t.Fatal("missing evidence or storage setting")
+		}
+		if strings.Contains(payload.Input, "routeTraces") != (calls == 2) || (calls == 2 && !strings.Contains(payload.Input, "IP1")) {
+			t.Fatal("unexpected trace consent or aliases")
 		}
 		if calls > 1 {
 			return &http.Response{StatusCode: 401, Body: io.NopCloser(strings.NewReader(key))}, nil
@@ -91,7 +96,7 @@ func TestDiagnosticPrivacyAndRules(t *testing.T) {
 	if json.Unmarshal([]byte(request(chat, "", 200)), &reply) != nil || len(reply.Suggestions) != 1 || reply.Suggestions[0] != (suggestion{"site.test", "private-name", "ok"}) || len(p.Config.InterfaceRules) != 0 {
 		t.Fatal("unsafe suggestion")
 	}
-	request(chat, "", 502)
+	request(strings.Replace(chat, "{", `{"includeTraces":true,`, 1), "", 502)
 	configured = false
 	request(chat, "", 412)
 	if calls != 2 {

@@ -82,8 +82,9 @@ type dnsCacheKey struct {
 }
 
 type dnsCacheEntry struct {
-	ips     []string
-	expires time.Time
+	iface, source string
+	ips           []string
+	expires       time.Time
 }
 
 type routedDNSResolver struct {
@@ -226,7 +227,17 @@ func dnsHTTPClient(endpoint string, bootstrap []string, info interfaceInfo, dial
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 }
 
-func (r *routedDNSResolver) lookup(ctx context.Context, host string, route outboundRoute, info interfaceInfo) ([]string, error) {
+func (r *routedDNSResolver) lookup(ctx context.Context, host string, route outboundRoute, info interfaceInfo) (answers []string, lookupErr error) {
+	started := time.Now()
+	cached := false
+	source := "System"
+	if v := strings.TrimSpace(route.dns); v != "" && !strings.EqualFold(v, "system") {
+		source = "Configured DoH"
+		if scope, ok := ctx.Value(dnsScopeKey{}).(dnsScope); ok && scope.source == "Supplemental DoH" && len(route.bootstrap) == 1 {
+			source = "Supplemental DoH · " + route.bootstrap[0]
+		}
+	}
+	defer func() { noteDNS(ctx, started, source, answers, lookupErr, cached) }()
 	host = strings.ToLower(strings.TrimSuffix(host, "."))
 	u, err := parseDNSEndpoint(route.dns)
 	if err != nil {
@@ -257,6 +268,7 @@ func (r *routedDNSResolver) lookup(ctx context.Context, host string, route outbo
 	key := dnsCacheKey{binding: binding, host: host}
 	r.mu.Lock()
 	if entry, ok := r.cache[key]; ok && r.now().Before(entry.expires) {
+		cached = true
 		ips := append([]string(nil), entry.ips...)
 		r.mu.Unlock()
 		return ips, nil
@@ -283,7 +295,13 @@ func (r *routedDNSResolver) lookup(ctx context.Context, host string, route outbo
 					}
 				}
 			}
-			r.cache[key] = dnsCacheEntry{ips: append([]string(nil), ips...), expires: r.now().Add(ttl)}
+			scope, _ := ctx.Value(dnsScopeKey{}).(dnsScope)
+			iface := scope.route
+			if iface == "" {
+				iface = route.iface
+			}
+			kind, _, _ := strings.Cut(source, " · ")
+			r.cache[key] = dnsCacheEntry{iface: iface, source: kind + " · " + u.Host, ips: append([]string(nil), ips...), expires: r.now().Add(ttl)}
 		}
 		r.mu.Unlock()
 	}

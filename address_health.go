@@ -105,6 +105,10 @@ func (tr *dialTrace) racePublic(ctx context.Context, target string, ips []string
 	h := tr.epoch.health(tr.route)
 	key := addressKey{target: qualityTarget(target), route: tr.route}
 	good, bad := h.split(key, ips, time.Now())
+	rec := tr.recorder
+	if len(bad) > 0 {
+		rec.add(time.Now(), routeStep{Kind: "Priority", Route: key.route, Result: "Deferred", IPs: bad})
+	}
 	var failures []error
 	run := func(candidates []string, reserve bool) (net.Conn, error) {
 		done := tr.startTCP()
@@ -116,7 +120,13 @@ func (tr *dialTrace) racePublic(ctx context.Context, target string, ips []string
 			defer cancel()
 		}
 		return raceAddresses(attempt, candidates, func(c context.Context, ip string) (net.Conn, error) {
+			started := time.Now()
 			conn, err := dial(c, ip)
+			if err != nil && errors.Is(c.Err(), context.Canceled) {
+				rec.tcp(started, key.route, ip, context.Canceled)
+			} else {
+				rec.tcp(started, key.route, ip, err)
+			}
 			k := key
 			k.ip = ip
 			now := time.Now()
@@ -142,6 +152,7 @@ func (tr *dialTrace) racePublic(ctx context.Context, target string, ips []string
 		fresh, deferred := h.split(key, more(ctx), time.Now())
 		bad = append(bad, deferred...)
 		if len(fresh) > 0 {
+			rec.add(time.Now(), routeStep{Kind: "Fallback", Route: key.route, Result: "Additional addresses", IPs: fresh})
 			conn, err := run(fresh, i+1 < len(sources) || len(bad) > 0)
 			if err == nil || ctx.Err() != nil {
 				return conn, err
@@ -150,6 +161,7 @@ func (tr *dialTrace) racePublic(ctx context.Context, target string, ips []string
 		}
 	}
 	if len(bad) > 0 {
+		rec.add(time.Now(), routeStep{Kind: "Fallback", Route: key.route, Result: "Retry deferred addresses", IPs: bad})
 		return run(bad, false)
 	}
 	// Optional lookups returning no new IPs do not turn a dial failure

@@ -31,6 +31,7 @@ func (p *ProxyServer) dialDirectHTTP(host, target string, trace *dialTrace) (net
 func (p *ProxyServer) dialBound(host, target string, trace *dialTrace, cfg Config, label string) (net.Conn, error) {
 	iface, verbose := cfg.HTTPProxyIface, cfg.VerboseLog
 	trace.route = iface
+	trace.recorder.add(time.Now(), routeStep{Kind: "Exit", Route: iface, Result: "Fixed interface"})
 	if iface == "" {
 		trace.route = "Unconfigured"
 		trace.stage = "Interface"
@@ -53,7 +54,7 @@ func (p *ProxyServer) dialBound(host, target string, trace *dialTrace, cfg Confi
 		ips, err = lookupInterfaceDNS(ctx, host, info, nil)
 	} else {
 		done := trace.startDNS()
-		ips, err = p.lookupFixedDNS(ctx, host, info, cfg)
+		ips, err = p.lookupFixedDNS(trace.dnsContext(ctx, "Interface"), host, info, cfg)
 		done()
 	}
 	if err != nil {
@@ -90,7 +91,9 @@ func (p *ProxyServer) dialBound(host, target string, trace *dialTrace, cfg Confi
 			dialer = &net.Dialer{}
 		}
 		done := trace.startTCP()
+		started := time.Now()
 		conn, err := dialer.DialContext(attempt, "tcp4", net.JoinHostPort(ip, port))
+		trace.recorder.tcp(started, trace.route, ip, err)
 		done()
 		stop()
 		if err == nil {
@@ -115,8 +118,10 @@ func (p *ProxyServer) lookupFixedDNS(ctx context.Context, host string, info inte
 	servers := cfg.HTTPProxyDNS
 	if len(servers) == 0 {
 		var err error
+		started := time.Now()
 		servers, err = interfaceDNSServers(ctx, info.index)
 		if err != nil {
+			noteDNS(ctx, started, "Interface", nil, err, false)
 			return nil, err
 		}
 	}
@@ -149,7 +154,17 @@ func lookupInterfaceDNS(ctx context.Context, host string, info interfaceInfo, se
 	start := func(i int) {
 		for _, tcp := range []bool{false, true} {
 			go func() {
+				started := time.Now()
 				ips, err := lookupInterfaceTransport(ctx, host, info, servers[i], tcp)
+				transport := "UDP"
+				if tcp {
+					transport = "TCP"
+				}
+				server, _, _ := net.SplitHostPort(servers[i])
+				if net.ParseIP(server) == nil {
+					server = ""
+				}
+				noteDNS(ctx, started, "Interface "+transport+" · "+server, ips, err, false)
 				results <- dnsAnswer{ips: ips, err: err, server: i}
 			}()
 		}

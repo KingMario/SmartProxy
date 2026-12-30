@@ -24,7 +24,9 @@ func (p *ProxyServer) dialViaProxy(proxyAddr, targetAddr string, trace *dialTrac
 	if p.zeroConfig {
 		budget = 2 * time.Second
 	}
+	started := time.Now()
 	conn, err := net.DialTimeout("tcp", proxyAddr, budget)
+	trace.recorder.add(started, routeStep{Kind: "TCP", Route: "Upstream", Result: traceResult(err)})
 	done()
 	if err != nil {
 		return nil, err
@@ -97,6 +99,7 @@ func (p *ProxyServer) dialRoute(host, targetAddr string, route outboundRoute, tr
 	}
 
 	targetIface := route.iface
+	trace.recorder.add(time.Now(), routeStep{Kind: "Exit", Route: targetIface, Result: "Attempt"})
 	trace.route = targetIface
 	info, err := p.resolveInterface(targetIface, route.rule == manualRule)
 	if err == nil && route.rule == manualRule && (info.index <= 0 || info.ip == "") {
@@ -151,6 +154,7 @@ func (p *ProxyServer) dialResolved(ctx context.Context, targetAddr string, route
 		defer trace.startTCP()()
 		return dialWithInterfaceContext(ctx, targetAddr, info)
 	}
+	ctx = trace.dnsContext(ctx, "Interface")
 	doneDNS := trace.startDNS()
 	var ips []string
 	if p.zeroConfig && route.iface != "" && route.dns != "" {
@@ -221,7 +225,9 @@ func dialAddresses(ctx context.Context, targetAddr, port string, ips []string, i
 			trace.route = "System"
 		}
 		done := trace.startTCP()
+		started := time.Now()
 		conn, err := dialResolvedIP(attempt, ip, port, binding)
+		trace.recorder.tcp(started, trace.route, ip, err)
 		done()
 		cancel()
 		if err == nil {

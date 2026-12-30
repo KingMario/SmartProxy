@@ -284,7 +284,19 @@ When prompted, complete sign-in yourself through the system network prompt. Smar
 
 Checks run about every 15 seconds during sign-in and every two minutes when online. **Check again** requests an earlier check. A successful check releases protection and clears cached DNS. A bridged VM may need its own authentication. The host proxy only controls requests sent through it.
 
-### Connection diagnostics (optional, desktop only)
+### Local route traces
+
+Open **Diagnostics → Route traces** in the Windows or macOS desktop or service console. No API key is required. Search by domain, connection request ID, interface, resolver or IP. **Connections** shows the ID in session details. Failures and verbose connection logs also carry IDs. One ID covers a domain dial across retries and competing exits. A single CONNECT tunnel can carry many HTTP requests.
+
+Expand **DNS sources** and **Candidate IPs** for statistics across the filtered connections. The timeline shows offsets from dial start and elapsed times. System lookups follow OS policy. An interface label identifies the candidate route, not necessarily the adapter used by the OS resolver. Parallel replies can overlap, some addresses never get dialed, and canceled attempts are counted separately. TLS observations are estimates and reveal no HTTPS status.
+
+The view refreshes every five seconds and shows up to 256 recent domain dials in the 30-minute Network Quality buffer, with up to 48 steps and 12 addresses per step. Clearing live Network Quality clears those traces. Captive portal traffic excluded from Network Quality is omitted. Route History retains aggregates only.
+
+Desktop users can opt in per Live question to share up to eight selected traces (20 steps each). Interfaces and IPs are aliased, IP aliases are local to each trace, and request IDs and resolver addresses stay local.
+
+Expand **DNS cache** to see unexpired SmartProxy DoH answers, the bound interface, resolver host and remaining lifetime. The view refreshes every five seconds while open. Search filters the display only. **Clear DNS cache** clears both SmartProxy answer caches, including entries outside the filter. New lookups can repopulate them immediately. System and browser caches, existing connections, traces and routing history remain unchanged. This local view needs no API key and is never attached to a question.
+
+### OpenAI diagnostics (optional, desktop only)
 
 Open **Diagnostics** in the Windows or macOS desktop console. The conversation stays disabled until SmartProxy can read a key. Use a dedicated OpenAI project key and keep it out of the chat.
 

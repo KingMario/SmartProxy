@@ -134,6 +134,7 @@ func (c *exitCache) fallbackTLS(s *fallbackState, result int32, now time.Time) {
 func (p *ProxyServer) dialGFWSystem(ctx context.Context, host, target, port string, tr *dialTrace) (net.Conn, error) {
 	e := tr.epoch
 	tr.route = "System"
+	tr.recorder.add(time.Now(), routeStep{Kind: "Fallback", Route: "System", Result: "Attempt"})
 	if e == nil || e.choices == nil || e.quarantine("System") || e.privateNames.known(host, false) {
 		// A network change may briefly leave us without a stable epoch.
 		// Limit that probe but never retain its result.
@@ -164,7 +165,7 @@ func (p *ProxyServer) dialGFWSystem(ctx context.Context, host, target, port stri
 	} else {
 		done := tr.startDNS()
 		var ips []string
-		ips, err = p.dnsResolver().lookup(attempt, host, outboundRoute{}, interfaceInfo{})
+		ips, err = p.dnsResolver().lookup(tr.dnsContext(attempt, "System"), host, outboundRoute{}, interfaceInfo{})
 		done()
 		if err == nil {
 			if internal := internalAnswers(ips, e.paths); len(internal) > 0 {

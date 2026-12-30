@@ -114,6 +114,9 @@ func (p *ProxyServer) compete(ctx context.Context, k qualityKey, names []string,
 	if len(good) == 0 {
 		good, bad = names, nil
 	}
+	for _, name := range bad {
+		base.recorder.add(time.Now(), routeStep{Kind: "Priority", Route: name, Result: "Deferred after TLS signal"})
+	}
 	for {
 		choice, leader, err := cache.acquire(ctx, k)
 		if err != nil {
@@ -145,6 +148,7 @@ func (p *ProxyServer) compete(ctx context.Context, k qualityKey, names []string,
 		fast, stop := context.WithTimeout(ctx, 3*time.Second)
 		tr := base
 		tr.route = choice.name
+		tr.recorder.add(time.Now(), routeStep{Kind: "Exit", Route: choice.name, Result: "Recent winner"})
 		began := time.Now()
 		conn, err := dial(fast, choice.name, &tr)
 		stop()
@@ -196,7 +200,7 @@ func (p *ProxyServer) dialHybrid(entry, host, target string, route outboundRoute
 			return conn, err
 		}
 		p.quality.record(start, qualityKey{Target: target, Entry: entry, Rule: "GFW via upstream"}, *trace, nil, err)
-		*trace = dialTrace{epoch: e, systemChecked: true}
+		*trace = dialTrace{recorder: trace.recorder, epoch: e, systemChecked: true}
 		start = time.Now()
 	}
 	k := qualityKey{Target: qualityTarget(target), Entry: entry, Rule: route.rule}
@@ -206,11 +210,14 @@ func (p *ProxyServer) dialHybrid(entry, host, target string, route outboundRoute
 	p.mu.RUnlock()
 	dial := func(ctx context.Context, name string, tr *dialTrace) (net.Conn, error) {
 		tr.stage = "Interface"
+		tr.recorder.add(time.Now(), routeStep{Kind: "Exit", Route: name, Result: "Attempt"})
 		info, err := p.resolveInterface(name, false)
 		if err != nil {
+			tr.recorder.add(time.Now(), routeStep{Kind: "Interface", Route: name, Result: traceResult(err)})
 			return nil, err
 		}
 		if info.index <= 0 || net.ParseIP(info.ip).To4() == nil {
+			tr.recorder.add(time.Now(), routeStep{Kind: "Interface", Route: name, Result: "Failed"})
 			return nil, fmt.Errorf("no IPv4 exit on %s", name)
 		}
 		attempt := route
@@ -244,6 +251,7 @@ func (p *ProxyServer) dialHybrid(entry, host, target string, route outboundRoute
 			return p.dialGFWSystem(ctx, host, target, port, trace)
 		}
 		trace.route = "System"
+		trace.recorder.add(time.Now(), routeStep{Kind: "Fallback", Route: "System", Result: "Attempt"})
 		conn, err := p.dialResolved(ctx, target, outboundRoute{}, interfaceInfo{}, verbose, trace)
 		trace.route = "System"
 		return conn, err

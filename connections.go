@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/netip"
@@ -42,9 +43,13 @@ func (p *ProxyServer) proxyDial(client net.Conn, entry string) httpProxyDial {
 		if p.proxyPorts().self(target) {
 			return nil, nil, errProxyLoop
 		}
+		var rec *routeRecorder
+		if net.ParseIP(host) == nil && diagnosticHost(qualityTarget(target)) != "" {
+			rec = newRouteRecorder(start)
+		}
 		deadline := start.Add(15 * time.Second)
 		for attempt := 0; ; attempt++ {
-			trace = dialTrace{epoch: p.quality.history.epoch()}
+			trace = dialTrace{recorder: rec, epoch: p.quality.history.epoch()}
 			if p.zeroConfig && !usesSystemRoute(host) && trace.epoch == nil {
 				trace.epoch = p.quality.history.readyEpoch(deadline)
 				if attempt > 0 && trace.epoch == nil {
@@ -95,6 +100,7 @@ func (p *ProxyServer) proxyDial(client net.Conn, entry string) httpProxyDial {
 				remote.Close()
 				remote = nil
 			}
+			rec.add(time.Now(), routeStep{Kind: "Retry", Route: trace.route, Result: "Network changed"})
 			if attempt >= 1 || time.Now().After(deadline) {
 				return nil, nil, errors.New("network changed during exit selection")
 			}
@@ -105,6 +111,7 @@ func (p *ProxyServer) proxyDial(client net.Conn, entry string) httpProxyDial {
 		if err == errProxyLoop || err == errFallbackPaused {
 			return nil, nil, err
 		}
+		trace.final = true
 		meter := p.quality.record(start, qualityKey{Target: target, Entry: entry, Rule: rule}, trace, remote, err)
 		if err == nil && meter != nil && trace.epoch != nil && trace.epoch.portal != nil && trace.route == trace.epoch.physical && client != nil {
 			if pair, ok := tcpPair(client.RemoteAddr(), client.LocalAddr()); ok && pair.local.Addr().IsLoopback() {
@@ -119,6 +126,21 @@ func (p *ProxyServer) proxyDial(client net.Conn, entry string) httpProxyDial {
 			out, remoteOK := tcpPair(remote.LocalAddr(), remote.RemoteAddr())
 			if clientOK && remoteOK {
 				p.sessions.Store(in, proxySession{entry, rule, target, out, meter})
+			}
+		}
+		if rec != nil && rule != "Captive portal" && !trace.epoch.quarantine(trace.route) {
+			p.mu.RLock()
+			verbose := p.Config.VerboseLog
+			p.mu.RUnlock()
+			if verbose || err != nil {
+				result := "Connected"
+				if err != nil {
+					result = "Failed"
+					if trace.stage != "" {
+						result += " at " + trace.stage
+					}
+				}
+				p.addLog(fmt.Sprintf("[%s] %s %s via %s (%s) %s", rec.id, entry, target, trace.route, rule, result))
 			}
 		}
 		return remote, meter, err
@@ -139,6 +161,7 @@ type tcpOwner struct {
 }
 
 type observedConnection struct {
+	RequestID string `json:"requestId,omitempty"`
 	*TrafficBytes
 	*TrafficRate
 	TrafficIssue string `json:"trafficIssue,omitempty"`
@@ -179,6 +202,9 @@ func (p *ProxyServer) describeConnections(sockets []tcpOwner, names map[uint32]s
 		}
 		addr := pair.local.Addr()
 		if session, ok := sessions[pair]; ok {
+			if session.meter != nil {
+				row.RequestID = session.meter.requestID
+			}
 			row.Entry, row.Rule, row.Target = session.entry, session.rule, session.target
 			row.OutLocal, row.OutRemote = session.outbound.local.String(), session.outbound.remote.String()
 			addr = session.outbound.local.Addr()
