@@ -25,7 +25,7 @@ func TestAddressSecondOpinion(t *testing.T) {
 		return out, nil
 	}
 	route := outboundRoute{rule: "Default", iface: "wifi"}
-	more := p.secondOpinion("site.test", route, &tr, info, first)
+	more := p.addressSources("site.test", route, &tr, info, first)
 	if more == nil {
 		t.Fatal("no second opinion")
 	}
@@ -56,19 +56,19 @@ func TestAddressSecondOpinion(t *testing.T) {
 		t.Fatal("penalty did not expire")
 	}
 	tr.systemAnswers = []string{"192.0.2.3"}
-	if got := p.secondOpinion("site.test", route, &tr, info, first)(t.Context()); !slices.Equal(got, tr.systemAnswers) || queries != 2 {
+	if got := p.addressSources("site.test", route, &tr, info, first)[0](t.Context()); !slices.Equal(got, tr.systemAnswers) || queries != 2 {
 		t.Fatal("did not reuse preflight", got, queries)
 	}
 	tr.systemAnswers = nil
 	for _, blocked := range []string{"10.0.0.2", "203.0.113.4", "127.0.0.1"} {
 		e.privateNames = &privateDNSNames{}
 		answers = []string{blocked, "192.0.2.2"}
-		if len(more(t.Context())) != 0 {
+		if len(more[0](t.Context())) != 0 {
 			t.Fatal("protected answer crossed exits")
 		}
 	}
 	for _, r := range []outboundRoute{{rule: "GFW"}, {rule: manualRule}, {rule: "Default", dns: "https://dns.test/query"}} {
-		if p.secondOpinion("site.test", r, &tr, info, first) != nil {
+		if p.addressSources("site.test", r, &tr, info, first) != nil {
 			t.Fatal("unexpected second opinion", r)
 		}
 	}

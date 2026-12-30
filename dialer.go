@@ -163,9 +163,10 @@ func (p *ProxyServer) dialResolved(ctx context.Context, targetAddr string, route
 		ips, err = p.dnsResolver().lookup(ctx, host, route, info)
 	}
 	doneDNS()
-	more := p.secondOpinion(host, route, trace, info, ips)
-	if err != nil && more != nil && ctx.Err() == nil {
-		if extra := more(ctx); len(extra) > 0 {
+	more := p.addressSources(host, route, trace, info, ips)
+	// Without a public interface answer only the system lookup is safe.
+	if err != nil && len(more) > 0 && ctx.Err() == nil {
+		if extra := more[0](ctx); len(extra) > 0 {
 			ips, err = extra, nil
 		}
 		more = nil
@@ -182,7 +183,7 @@ func (p *ProxyServer) dialResolved(ctx context.Context, targetAddr string, route
 	return dialAddresses(ctx, targetAddr, port, ips, route.iface, p.zeroConfig, trace, info, more)
 }
 
-func dialAddresses(ctx context.Context, targetAddr, port string, ips []string, iface string, protected bool, trace *dialTrace, info interfaceInfo, more moreAddresses) (net.Conn, error) {
+func dialAddresses(ctx context.Context, targetAddr, port string, ips []string, iface string, protected bool, trace *dialTrace, info interfaceInfo, more []moreAddresses) (net.Conn, error) {
 	system := func(ip string) bool {
 		return usesSystemRoute(ip) || (protected && (internalIP(ip) || (trace.epoch != nil && trace.epoch.paths.specific(ip))))
 	}

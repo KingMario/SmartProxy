@@ -87,45 +87,6 @@ func (h *addressHealth) split(k addressKey, ips []string, now time.Time) (good, 
 
 type moreAddresses func(context.Context) []string
 
-// Keep DNS and TCP on the selected exit by default. A system DNS second
-// opinion may add public destinations, never a new route or resolver service.
-func (p *ProxyServer) secondOpinion(host string, route outboundRoute, tr *dialTrace, info interfaceInfo, primary []string) moreAddresses {
-	e := tr.epoch
-	if !p.zeroConfig || route.rule != "Default" || route.dns != "" || info.index <= 0 || e == nil || e.quarantine("System") || len(internalAnswers(primary, e.paths)) > 0 {
-		return nil
-	}
-	if len(tr.systemAnswers) > 0 {
-		extra := additionalPublic(tr.systemAnswers, primary)
-		if len(extra) == 0 {
-			return nil
-		}
-		return func(ctx context.Context) []string {
-			if ctx.Err() != nil || e.quarantine("System") || e.privateNames.known(host, false) {
-				return nil
-			}
-			return extra
-		}
-	}
-	return func(ctx context.Context) []string {
-		if e.quarantine("System") || e.privateNames.known(host, false) || ctx.Err() != nil {
-			return nil
-		}
-		done := tr.startDNS()
-		defer done()
-		lookup, cancel := context.WithTimeout(ctx, 1200*time.Millisecond)
-		defer cancel()
-		ips, err := p.dnsResolver().lookup(lookup, host, outboundRoute{}, info)
-		if err != nil || e.quarantine("System") {
-			return nil
-		}
-		if len(internalAnswers(ips, e.paths)) > 0 {
-			e.privateNames.known(host, true)
-			return nil
-		}
-		return additionalPublic(ips, primary)
-	}
-}
-
 func additionalPublic(ips, primary []string) []string {
 	var extra []string
 	for _, ip := range ips {
@@ -137,7 +98,7 @@ func additionalPublic(ips, primary []string) []string {
 	return extra
 }
 
-func (tr *dialTrace) racePublic(ctx context.Context, target string, ips []string, more moreAddresses, dial func(context.Context, string) (net.Conn, error)) (net.Conn, error) {
+func (tr *dialTrace) racePublic(ctx context.Context, target string, ips []string, sources []moreAddresses, dial func(context.Context, string) (net.Conn, error)) (net.Conn, error) {
 	if len(ips) == 0 {
 		return nil, errors.New("no addresses to connect")
 	}
@@ -168,17 +129,20 @@ func (tr *dialTrace) racePublic(ctx context.Context, target string, ips []string
 		})
 	}
 	if len(good) > 0 {
-		conn, err := run(good, more != nil || len(bad) > 0)
+		conn, err := run(good, len(sources) > 0 || len(bad) > 0)
 		if err == nil || ctx.Err() != nil {
 			return conn, err
 		}
 		failures = append(failures, err)
 	}
-	if more != nil {
+	for i, more := range sources {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		fresh, deferred := h.split(key, more(ctx), time.Now())
 		bad = append(bad, deferred...)
 		if len(fresh) > 0 {
-			conn, err := run(fresh, len(bad) > 0)
+			conn, err := run(fresh, i+1 < len(sources) || len(bad) > 0)
 			if err == nil || ctx.Err() != nil {
 				return conn, err
 			}
@@ -188,5 +152,8 @@ func (tr *dialTrace) racePublic(ctx context.Context, target string, ips []string
 	if len(bad) > 0 {
 		return run(bad, false)
 	}
+	// Optional lookups returning no new IPs do not turn a dial failure
+	// into a DNS failure in Network Quality.
+	tr.stage = "TCP"
 	return nil, errors.Join(failures...)
 }
