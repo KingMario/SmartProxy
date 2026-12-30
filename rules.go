@@ -183,14 +183,15 @@ func (p *ProxyServer) selectIface(host string) string {
 }
 
 type outboundRoute struct {
-	exits       []string
-	fallback    bool
-	alternative string
-	rule        string
-	iface       string
-	dns         string
-	bootstrap   []string
-	upstream    string
+	autoPhysical bool // Auto physical rule, distinct from pinning a named NIC
+	exits        []string
+	fallback     bool
+	alternative  string
+	rule         string
+	iface        string
+	dns          string
+	bootstrap    []string
+	upstream     string
 }
 
 func matchesDomains(host string, domains []string) bool {

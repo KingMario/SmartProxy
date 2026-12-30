@@ -13,7 +13,14 @@ import (
 // failed or were demoted. Never change the exit or replay application data.
 func (p *ProxyServer) addressSources(host string, route outboundRoute, tr *dialTrace, info interfaceInfo, primary []string) []moreAddresses {
 	e := tr.epoch
-	if !p.zeroConfig || route.rule != "Default" || route.dns != "" || info.index <= 0 || e == nil || e.quarantine("System") || len(internalAnswers(primary, e.paths)) > 0 {
+	if !p.zeroConfig || route.dns != "" || info.index <= 0 || e == nil || e.quarantine("System") || len(internalAnswers(primary, e.paths)) > 0 {
+		return nil
+	}
+	if route.autoPhysical {
+		if route.rule != manualRule || e.physical == "" || route.iface != e.physical || len(primary) == 0 || !publicDNSName(host) {
+			return nil
+		}
+	} else if route.rule != "Default" {
 		return nil
 	}
 	allowed := func(ctx context.Context) bool {
@@ -44,24 +51,45 @@ func (p *ProxyServer) addressSources(host string, route outboundRoute, tr *dialT
 		confirmed = additionalPublic(ips, nil)
 		return additionalPublic(confirmed, primary)
 	}
-	sources := []moreAddresses{system}
-	// Don't disclose unknown names, local suffixes or split DNS failures.
-	if len(primary) == 0 || !publicDNSName(host) {
-		return sources
-	}
-	return append(sources, func(ctx context.Context) []string {
+	supplement := func(ctx context.Context, seen []string) []string {
 		if len(confirmed) == 0 || !allowed(ctx) {
 			return nil
 		}
 		done := tr.startDNS()
 		defer done()
-		seen := append(append([]string(nil), primary...), confirmed...)
 		ips := p.supplementalDNS(tr.dnsContext(ctx, "Supplemental DoH"), host, info, e.paths, seen)
 		if !allowed(ctx) {
 			return nil
 		}
 		return ips
-	})
+	}
+	if route.autoPhysical {
+		// Prefer CDN answers from the physical link. System DNS can be
+		// tunnel-scoped, so keep its distinct public answers as a last
+		// resort. All TCP attempts still use the same physical binding.
+		var reserve []string
+		return []moreAddresses{
+			func(ctx context.Context) []string {
+				candidates := system(ctx)
+				bound := supplement(ctx, primary)
+				reserve = additionalPublic(candidates, bound)
+				return bound
+			},
+			func(ctx context.Context) []string {
+				if !allowed(ctx) {
+					return nil
+				}
+				return reserve
+			},
+		}
+	}
+	// Don't disclose unknown names, local suffixes or split DNS failures.
+	if len(primary) == 0 || !publicDNSName(host) {
+		return []moreAddresses{system}
+	}
+	return []moreAddresses{system, func(ctx context.Context) []string {
+		return supplement(ctx, append(append([]string(nil), primary...), confirmed...))
+	}}
 }
 
 func publicDNSName(host string) bool {

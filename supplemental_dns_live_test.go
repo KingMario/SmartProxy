@@ -35,7 +35,11 @@ func TestPhysicalDNSLive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	route := outboundRoute{rule: "Default", iface: e.physical}
+	p.Config.InterfaceRules = []InterfaceRule{{Domain: u.Hostname(), Interface: "@physical"}}
+	route := p.routeWithRules(u.Hostname(), e)
+	if !route.autoPhysical || route.iface != e.physical || route.fallback {
+		t.Fatal("expected strict Auto physical")
+	}
 	// Simulate a system resolver using the same physical DNS even if a
 	// connected tunnel normally overrides it. All answers and dials are real.
 	p.dnsResolver().systemLookup = func(ctx context.Context, host string) ([]net.IPAddr, error) {

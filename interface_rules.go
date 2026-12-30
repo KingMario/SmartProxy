@@ -74,7 +74,7 @@ func (p *ProxyServer) routeWithRules(host string, e *networkEpoch) outboundRoute
 	switch match.Interface {
 	case "@physical":
 		if e != nil && e.physical != "" {
-			return outboundRoute{rule: manualRule, iface: e.physical}
+			return outboundRoute{rule: manualRule, iface: e.physical, autoPhysical: true}
 		}
 		if !match.Fallback {
 			return outboundRoute{rule: manualRule, exits: []string{}}

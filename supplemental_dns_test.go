@@ -54,6 +54,50 @@ func TestSupplementalDNSAfterExhaustion(t *testing.T) {
 	if got := sources[1](t.Context()); len(got) != 0 {
 		t.Fatal("retried system answer", got)
 	}
+
+	// A strict parent rule must prefer a physically resolved answer.
+	// An address independently confirmed by physical DoH remains eligible.
+	p.Config.InterfaceRules = []InterfaceRule{{Domain: "example.com", Interface: "@physical"}}
+	physical := p.routeWithRules(host, e)
+	if !physical.autoPhysical || physical.iface != e.physical || physical.fallback || physical.exits != nil || physical.alternative != "" {
+		t.Fatal(physical)
+	}
+	tr.systemAnswers = []string{"192.0.2.8", "192.0.2.9"}
+	calls = nil
+	c, err := tr.racePublic(t.Context(), host+":80", primary, p.addressSources(host, physical, tr, info, primary), dial)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Close()
+	if !slices.Equal(calls, []string{primary[0], "192.0.2.9"}) {
+		t.Fatal("wrong physical candidate order", calls)
+	}
+	calls = nil
+	c, err = tr.racePublic(t.Context(), host+":8443", primary, p.addressSources(host, physical, tr, info, primary), func(ctx context.Context, ip string) (net.Conn, error) {
+		calls = append(calls, ip)
+		if ip != "192.0.2.8" {
+			return nil, context.DeadlineExceeded
+		}
+		a, b := net.Pipe()
+		b.Close()
+		return a, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Close()
+	if !slices.Equal(calls, []string{primary[0], "192.0.2.9", "192.0.2.8"}) {
+		t.Fatal("system reserve", calls)
+	}
+	p.Config.InterfaceRules[0].Interface = e.physical
+	if p.addressSources(host, p.routeWithRules(host, e), tr, info, primary) != nil {
+		t.Fatal("named pin inherited Auto physical policy")
+	}
+	tr.systemAnswers = []string{"10.0.0.1"}
+	sources = p.addressSources(host, physical, tr, info, primary)
+	if len(sources[0](t.Context())) != 0 || len(sources[1](t.Context())) != 0 || !e.privateNames.known(host, false) {
+		t.Fatal("private answer must suppress public queries")
+	}
 }
 
 func TestSupplementalDNSGuards(t *testing.T) {
