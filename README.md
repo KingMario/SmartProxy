@@ -282,6 +282,8 @@ Both systems also watch plain HTTP responses to local proxy clients on that exit
 
 When prompted, complete sign-in yourself through the system network prompt. SmartProxy pins detected sign-in hosts and observed HTTP redirect targets to physical DNS and TCP across both HTTP listeners and SOCKS5. It does not submit credentials, inspect encrypted content or change OS routing. Physical and system path samples are excluded from learning during the initial check and sign-in. Portal pins stay in memory and expire after five minutes without fresh evidence or when the network changes.
 
+A portal can cause the OS resolver to cache its private IPv4 address for unrelated public sites. During sign-in and for up to five minutes after a successful check, SmartProxy rechecks matching answers against the physical interface DNS. **Diagnostics → Route traces** shows the decision as **Portal DNS**. A fresh address allows normal routing to resume. Other private answers and explicit portal access are preserved. After sign-in a failed recheck returns a DNS error rather than connecting to an unverified gateway. Only the current network's observed portal addresses qualify. This feature does not flush OS caches or rewrite literal IP destinations. A portal that was never observed cannot be recognized from a cached address alone.
+
 Checks run about every 15 seconds during sign-in and every two minutes when online. **Check again** requests an earlier check. A successful check releases protection and clears cached DNS. A bridged VM may need its own authentication. The host proxy only controls requests sent through it.
 
 ### Local route traces

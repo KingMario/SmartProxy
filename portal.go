@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"strings"
 	"sync"
@@ -23,7 +24,7 @@ const (
 )
 
 type portalResult struct {
-	state, host, probe string
+	state, host, probe, peer string
 }
 
 // One instance per network epoch. Never retain URLs, cookies or response bodies.
@@ -35,6 +36,9 @@ type portalState struct {
 	redirectFrom, redirectTo string
 	redirectAt               time.Time
 	generation               uint64
+	privateNames             *privateDNSNames
+	gateways                 map[string]bool
+	gatewayUntil             time.Time
 }
 
 func (s *portalState) status(now time.Time) string {
@@ -72,11 +76,18 @@ func (s *portalState) apply(r portalResult, now time.Time) {
 	case portalRequired:
 		if s.current(now) != portalRequired {
 			s.hosts = nil
+			s.gateways = nil
 		}
 		s.until = now.Add(portalTTL)
+		s.gatewayUntil = s.until
+		s.learnGateway(r.host)
+		s.learnGateway(r.peer)
 		s.remember(r.host)
 		s.remember(r.probe)
 	case portalOnline:
+		if s.state == portalRequired && now.Before(s.gatewayUntil) {
+			s.gatewayUntil = now.Add(portalTTL)
+		}
 		s.until = time.Time{}
 		s.hosts = nil
 		s.redirectTo = ""
@@ -250,6 +261,12 @@ func (c portalCheck) run(ctx context.Context, transport http.RoundTripper) porta
 		req.Header.Set("Accept", "application/captive+json")
 	}
 	// RoundTrip sends exactly one GET, with no cookie jar or redirect handling.
+	var peer string
+	if c.expected != "" {
+		req = req.WithContext(httptrace.WithClientTrace(req.Context(), &httptrace.ClientTrace{GotConn: func(i httptrace.GotConnInfo) {
+			peer, _, _ = net.SplitHostPort(i.Conn.RemoteAddr().String())
+		}}))
+	}
 	resp, err := transport.RoundTrip(req)
 	if err != nil {
 		return portalResult{state: portalUnknown}
@@ -258,6 +275,7 @@ func (c portalCheck) run(ctx context.Context, transport http.RoundTripper) porta
 	r := c.classify(resp)
 	if r.state == portalRequired {
 		r.probe = c.endpoint.Hostname()
+		r.peer = peer
 	}
 	return r
 }

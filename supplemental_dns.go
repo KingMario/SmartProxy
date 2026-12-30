@@ -39,13 +39,13 @@ func (p *ProxyServer) addressSources(host string, route outboundRoute, tr *dialT
 			lookup, cancel := context.WithTimeout(ctx, 1200*time.Millisecond)
 			defer cancel()
 			var err error
-			ips, err = p.dnsResolver().lookup(tr.dnsContext(lookup, "System"), host, outboundRoute{}, info)
+			ips, err = p.dnsResolver().lookupSystem(lookup, host, info, tr)
 			if err != nil || !allowed(ctx) {
 				return nil
 			}
 		}
-		if len(internalAnswers(ips, e.paths)) > 0 {
-			e.privateNames.known(host, true)
+		if internal := internalAnswers(ips, e.paths); len(internal) > 0 {
+			e.rememberPrivate(host, internal)
 			return nil
 		}
 		confirmed = additionalPublic(ips, nil)

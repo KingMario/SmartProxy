@@ -33,7 +33,7 @@ func (p *ProxyServer) observeHTTPResponse(m *transferMeter, host string, res *ht
 	default:
 		return
 	}
-	if m.portal.observe(host, to, res.StatusCode == 511, time.Now()) {
+	if m.portal.observePeer(host, to, m.portalPeer, res.StatusCode == 511, time.Now()) {
 		p.requestPortalCheck()
 	}
 }
@@ -56,6 +56,9 @@ func site(host string) string {
 // A normal redirect is not a portal. Require two distinct sites redirecting
 // to the same third site in a short window, or an explicit HTTP 511.
 func (s *portalState) observe(host, to string, required bool, now time.Time) bool {
+	return s.observePeer(host, to, "", required, now)
+}
+func (s *portalState) observePeer(host, to, peer string, required bool, now time.Time) bool {
 	host, to = portalHost(host), portalHost(to)
 	if host == "" || len(host) > 253 || len(to) > 253 {
 		return false
@@ -64,6 +67,8 @@ func (s *portalState) observe(host, to string, required bool, now time.Time) boo
 	defer s.mu.Unlock()
 	if s.current(now) == portalRequired && s.hosts[host] {
 		s.remember(to)
+		s.learnGateway(to)
+		s.learnGateway(peer)
 		return false
 	}
 	if !required {
@@ -79,7 +84,7 @@ func (s *portalState) observe(host, to string, required bool, now time.Time) boo
 		}
 	}
 	s.generation++
-	s.apply(portalResult{state: portalRequired, host: to}, now)
+	s.apply(portalResult{state: portalRequired, host: to, peer: peer}, now)
 	if required {
 		s.remember(host)
 	}

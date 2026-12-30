@@ -121,7 +121,7 @@ func (p *ProxyServer) refreshEnvironment() {
 		next.privateNames = &privateDNSNames{}
 	}
 	if p.zeroConfig && physical != "" {
-		next.portal = &portalState{state: portalChecking}
+		next.portal = &portalState{state: portalChecking, privateNames: next.privateNames}
 	}
 	next.lifetime, next.cancel = context.WithCancel(context.Background())
 	if h.current.CompareAndSwap(before, next) {

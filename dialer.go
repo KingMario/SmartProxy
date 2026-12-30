@@ -163,6 +163,8 @@ func (p *ProxyServer) dialResolved(ctx context.Context, targetAddr string, route
 		})
 	} else if p.zeroConfig && route.iface != "" && route.dns == "" {
 		ips, err = p.lookupAutomaticDNS(ctx, host, info, trace)
+	} else if p.zeroConfig && route.dns == "" {
+		ips, err = p.dnsResolver().lookupSystem(ctx, host, info, trace)
 	} else {
 		ips, err = p.dnsResolver().lookup(ctx, host, route, info)
 	}

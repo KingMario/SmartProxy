@@ -32,6 +32,7 @@ type dialTrace struct {
 	// Shared only between interface attempts for this one target.
 	fallback      *fallbackState
 	systemDNSErr  error
+	portalAnswers []string // freshly checked physical answers for this dial only
 	systemChecked bool
 	systemAnswers []string // immutable, shared only within this dial
 	shortAttempt  bool
@@ -63,6 +64,7 @@ type transferTotals struct {
 type transferMeter struct {
 	requestID            string
 	portal               *portalState
+	portalPeer           string
 	pendingHTTP          func()
 	tlsResult            atomic.Int32
 	reportTLS            func(int32)

@@ -9,10 +9,11 @@ import (
 	"time"
 )
 
-// Keep names, never stale IPs. The containing network epoch owns the lifetime.
+// The sole private answer is evidence for invalidation only, never a dial target.
+// An empty value marks a name backed by multiple or unspecified answers.
 type privateDNSNames struct {
 	mu    sync.Mutex
-	names map[string]bool
+	names map[string]string
 }
 
 func (s *privateDNSNames) known(host string, remember bool) bool {
@@ -20,19 +21,52 @@ func (s *privateDNSNames) known(host string, remember bool) bool {
 		return false
 	}
 	host = strings.ToLower(strings.TrimSuffix(host, "."))
+	if remember {
+		s.record(host, "")
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if remember && len(host) <= 253 && len(s.names) < maxDNSCacheEntries {
-		if s.names == nil {
-			s.names = make(map[string]bool)
-		}
-		s.names[host] = true
+	_, ok := s.names[host]
+	return ok
+}
+
+func (s *privateDNSNames) record(host, sole string) {
+	if s == nil || len(host) > 253 {
+		return
 	}
-	return s.names[host]
+	host = portalHost(host)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.names == nil {
+		s.names = make(map[string]string)
+	}
+	if old, ok := s.names[host]; ok {
+		if old != sole {
+			s.names[host] = ""
+		}
+	} else if len(s.names) < maxDNSCacheEntries {
+		s.names[host] = sole
+	}
+}
+
+func (s *privateDNSNames) forgetGateway(ip string) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for host, sole := range s.names {
+		if sole == ip && publicDNSName(host) {
+			delete(s.names, host)
+		}
+	}
 }
 
 func (p *ProxyServer) lookupAutomaticDNS(ctx context.Context, host string, info interfaceInfo, trace *dialTrace) ([]string, error) {
 	return p.dnsResolver().resolveAutomatic(ctx, host, trace, func() ([]string, error) {
+		if len(trace.portalAnswers) > 0 && trace.route == trace.epoch.physical {
+			return trace.portalAnswers, nil
+		}
 		return p.lookupFixedDNS(ctx, host, info, Config{})
 	})
 }
@@ -53,14 +87,14 @@ func (r *routedDNSResolver) checkPrivate(ctx context.Context, host string, trace
 			check, cancel = context.WithTimeout(ctx, 1200*time.Millisecond)
 			defer cancel()
 		}
-		resolved, err := r.lookup(trace.dnsContext(check, "System"), host, outboundRoute{}, interfaceInfo{})
+		resolved, err := r.lookupSystem(check, host, interfaceInfo{}, trace)
 		if ctx.Err() != nil {
 			trace.route = "System"
 			return nil, ctx.Err()
 		}
 		if err == nil {
 			if ips := internalAnswers(resolved, e.paths); len(ips) > 0 {
-				e.privateNames.known(host, true)
+				e.rememberPrivate(host, ips)
 				return ips, nil
 			}
 			trace.systemAnswers = resolved
@@ -69,7 +103,7 @@ func (r *routedDNSResolver) checkPrivate(ctx context.Context, host string, trace
 		}
 	}
 	systemErr := trace.systemDNSErr
-	if systemErr != nil && e != nil && e.privateNames.known(host, false) {
+	if systemErr != nil && e != nil && (errors.Is(systemErr, errPortalDNS) || e.privateNames.known(host, false)) {
 		trace.route = "System"
 		return nil, systemErr
 	}
@@ -87,7 +121,7 @@ func (r *routedDNSResolver) resolveAutomatic(ctx context.Context, host string, t
 	}
 	if err == nil && e != nil {
 		if internal := internalAnswers(ips, e.paths); len(internal) > 0 {
-			e.privateNames.known(host, true)
+			e.rememberPrivate(host, internal)
 			return internal, nil
 		}
 	}

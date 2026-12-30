@@ -113,9 +113,18 @@ func (p *ProxyServer) proxyDial(client net.Conn, entry string) httpProxyDial {
 		}
 		trace.final = true
 		meter := p.quality.record(start, qualityKey{Target: target, Entry: entry, Rule: rule}, trace, remote, err)
-		if err == nil && meter != nil && trace.epoch != nil && trace.epoch.portal != nil && trace.route == trace.epoch.physical && client != nil {
+		if err == nil && meter != nil && trace.epoch != nil && trace.epoch.portal != nil && client != nil && p.portalPath(&trace, host, remote) {
 			if pair, ok := tcpPair(client.RemoteAddr(), client.LocalAddr()); ok && pair.local.Addr().IsLoopback() {
 				meter.portal = trace.epoch.portal
+				meter.portalPeer, _, _ = net.SplitHostPort(remote.RemoteAddr().String())
+				if rule == "Captive portal" {
+					s := meter.portal
+					s.mu.Lock()
+					if s.current(time.Now()) == portalRequired && s.hosts[portalHost(host)] {
+						s.learnGateway(meter.portalPeer)
+					}
+					s.mu.Unlock()
+				}
 			}
 		}
 		if err == nil && connectionMonitorSupported {

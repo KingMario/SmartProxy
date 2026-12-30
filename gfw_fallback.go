@@ -165,12 +165,12 @@ func (p *ProxyServer) dialGFWSystem(ctx context.Context, host, target, port stri
 	} else {
 		done := tr.startDNS()
 		var ips []string
-		ips, err = p.dnsResolver().lookup(tr.dnsContext(attempt, "System"), host, outboundRoute{}, interfaceInfo{})
+		ips, err = p.dnsResolver().lookupSystem(attempt, host, interfaceInfo{}, tr)
 		done()
 		if err == nil {
 			if internal := internalAnswers(ips, e.paths); len(internal) > 0 {
 				protected = true
-				e.privateNames.known(host, true)
+				e.rememberPrivate(host, internal)
 				ips = internal
 				attempt = ctx
 			}

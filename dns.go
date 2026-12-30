@@ -88,6 +88,7 @@ type dnsCacheEntry struct {
 }
 
 type routedDNSResolver struct {
+	portalLookup func(context.Context, string, string) ([]string, error)
 	systemLookup func(context.Context, string) ([]net.IPAddr, error)
 	mu           sync.Mutex
 	generation   uint64
@@ -113,6 +114,9 @@ func (p *ProxyServer) initDNS() {
 		p.fixedDNS.newClient = newFixedDNSClient
 		if p.dns == nil {
 			p.dns = newRoutedDNSResolver()
+		}
+		if p.dns.portalLookup == nil {
+			p.dns.portalLookup = p.lookupPortalDNS
 		}
 	})
 }
